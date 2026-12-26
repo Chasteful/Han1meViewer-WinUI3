@@ -1001,6 +1001,7 @@ private:
     StackPanel comments_panel_{nullptr};
     Grid related_panel_{nullptr};
     std::vector<Button> related_cards_;
+    bool related_simplified_ = false;
     bool related_tab_active_ = false;
     bool has_side_panel_ = false;
 
@@ -4091,12 +4092,20 @@ Grid VideoView::build_related_() {
     related_panel_.ColumnSpacing(kVideoCardGap);
     related_panel_.HorizontalAlignment(HorizontalAlignment::Stretch);
     related_cards_.clear();
+    related_simplified_ = false;
+    bool has_group_style = false;
+    double group_target_width = kVideoCardTargetWidth;
     int shown = 0;
     for (const auto& source : video_.related_hanimes) {
         if (source.video_code.empty()) continue;
         HanimeInfo item = source;
         item.is_playing = item.video_code == code_;
-        Button card = build_video_card(item, true, kVideoCardTargetWidth, true).card;
+        if (!has_group_style) {
+            related_simplified_ = is_simplified_video_card(item);
+            group_target_width = video_card_target_width(related_simplified_);
+            has_group_style = true;
+        }
+        Button card = build_video_card(item, true, group_target_width, true).card;
         on_click(card, [weak, target = item.video_code]() {
             if (auto self = weak.lock()) {
                 if (!self->alive_.load()) return;
@@ -4120,10 +4129,11 @@ void VideoView::layout_related_(double main_width) {
         related_panel_.RowDefinitions().Clear();
         if (related_cards_.empty()) return;
         const double available = std::max(160.0, main_width);
+        const double target_width = video_card_target_width(related_simplified_);
         const int cols = std::clamp(
             static_cast<int>(std::floor((available + kVideoCardGap) /
-                                        (kVideoCardTargetWidth + kVideoCardGap))),
-            1, 8);
+                                        (target_width + kVideoCardGap))),
+            1, related_simplified_ ? 10 : 8);
         const int rows = (static_cast<int>(related_cards_.size()) + cols - 1) / cols;
         for (int c = 0; c < cols; ++c) {
             related_panel_.ColumnDefinitions().Append(

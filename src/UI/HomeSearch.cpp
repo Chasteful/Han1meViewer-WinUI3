@@ -189,11 +189,12 @@ double page_content_width(double root_width) {
     return std::max(240.0, root_width - 2.0 * kPagePadX - 2.0);
 }
 
-int results_columns_for(double root_width) {
+int results_columns_for(double root_width, bool simplified = false) {
     const double content = page_content_width(root_width);
+    const double target = simplified ? kVideoSimplifiedCardTargetWidth : kVideoCardTargetWidth;
     const int cols =
-        static_cast<int>(std::floor((content + kGridGap) / (kVideoCardTargetWidth + kGridGap)));
-    return std::max(1, std::min(6, cols));
+        static_cast<int>(std::floor((content + kGridGap) / (target + kGridGap)));
+    return std::max(1, std::min(simplified ? 10 : 6, cols));
 }
 
 StackPanel labeled_field(const std::string& label, const UIElement& control) {
@@ -648,8 +649,11 @@ void layout_home_section(HomeSectionState& sec, double content_width, int column
     // new column count, which keeps a nav-pane collapse / window resize cheap and flicker-free.
     const double card_width = home_card_width_for(content_width, columns);
     sec.card_width = card_width;
+    const bool simplified = !sec.items.empty() && is_simplified_video_card(sec.items.front());
     const double inner_width = std::max(80.0, card_width - 18.0);
-    const double cover_height = std::max(104.0, std::min(196.0, std::round(inner_width * 0.5625)));
+    const double cover_height =
+        std::max(104.0, std::min(simplified ? 360.0 : 196.0,
+                                 std::round(inner_width * (simplified ? 4.0 / 3.0 : 0.5625))));
     for (size_t i = 0; i < sec.cards.size(); ++i) {
         sec.cards[i].Width(card_width);
         sec.cards[i].HorizontalAlignment(HorizontalAlignment::Left);
@@ -1690,9 +1694,11 @@ private:
 
     Grid build_results_grid(SearchState& st, double root_width) {
         const double content = page_content_width(root_width);
-        const int columns = results_columns_for(root_width);
+        const bool simplified = !st.items.empty() && is_simplified_video_card(st.items.front());
+        const int columns = results_columns_for(root_width, simplified);
         const double column_width = (content - kGridGap * (columns - 1)) / columns;
-        const double card_width = std::max(200.0, std::min(360.0, column_width));
+        const double card_width =
+            std::max(simplified ? 96.0 : 200.0, std::min(360.0, column_width));
 
         Grid grid;
         grid.ColumnSpacing(kGridGap);
@@ -1709,7 +1715,7 @@ private:
             grid.RowDefinitions().Append(rd);
         }
         for (size_t i = 0; i < st.items.size(); ++i) {
-            Button card = make_video_card(st.items[i], true, card_width);
+            Button card = make_video_card(st.items[i], !simplified, card_width);
             Grid::SetColumn(card, static_cast<int>(i % static_cast<size_t>(columns)));
             Grid::SetRow(card, static_cast<int>(i / static_cast<size_t>(columns)));
             grid.Children().Append(card);
@@ -2131,7 +2137,10 @@ private:
             if (width < 80.0) return;
             reflow_all(*st, width);
             if (st->has_results && !st->loading && !st->items.empty()) {
-                if (results_columns_for(width) != st->grid_columns) rebuild_results_grid(*st);
+                const bool simplified = is_simplified_video_card(st->items.front());
+                if (results_columns_for(width, simplified) != st->grid_columns) {
+                    rebuild_results_grid(*st);
+                }
             }
         });
 

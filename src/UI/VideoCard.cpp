@@ -54,7 +54,10 @@ Border video_playing_overlay(double corner_radius) {
 VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge,
                                 double card_width, bool fluid) {
     const double inner_width = std::max(80.0, card_width - 14.0);
-    const double cover_height = std::max(96.0, std::min(184.0, std::round(inner_width * 0.5625)));
+    const bool simplified = is_simplified_video_card(item);
+    const double cover_ratio = simplified ? 4.0 / 3.0 : 0.5625;
+    const double cover_height =
+        std::max(96.0, std::min(simplified ? 360.0 : 184.0, std::round(inner_width * cover_ratio)));
 
     StackPanel body;
     body.Spacing(6.0);
@@ -88,7 +91,7 @@ VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge
         // Keep the playing shade below the badges so the like rate and duration stay legible.
         cover_host.Children().Append(video_playing_overlay(5.5));
     }
-    if (show_duration_badge) {
+    if (show_duration_badge && !simplified) {
         const bool has_like_rate = item.like_rate && !item.like_rate->empty();
         const bool has_duration = item.duration && !item.duration->empty();
         if (has_like_rate || has_duration) {
@@ -147,47 +150,49 @@ VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge
     title.Height(37.0);
     body.Children().Append(title);
 
-    // Footer: artist + the site's own relative date on the left, view count pushed to the right.
-    Grid meta;
-    meta.MinHeight(17.0);
-    meta.ColumnSpacing(6.0);
-    meta.ColumnDefinitions().Append(ColumnDefinition());
-    meta.ColumnDefinitions().GetAt(0).Width(star_length());
-    meta.ColumnDefinitions().Append(ColumnDefinition());
-    meta.ColumnDefinitions().GetAt(1).Width(auto_length());
+    if (!simplified) {
+        // Footer: artist + the site's own relative date on the left, view count pushed to the right.
+        Grid meta;
+        meta.MinHeight(17.0);
+        meta.ColumnSpacing(6.0);
+        meta.ColumnDefinitions().Append(ColumnDefinition());
+        meta.ColumnDefinitions().GetAt(0).Width(star_length());
+        meta.ColumnDefinitions().Append(ColumnDefinition());
+        meta.ColumnDefinitions().GetAt(1).Width(auto_length());
 
-    std::string credits;
-    auto add_credit = [&credits](const std::optional<std::string>& value) {
-        if (!value || value->empty()) return;
-        if (!credits.empty()) credits += " \xC2\xB7 ";  // middle dot
-        credits += *value;
-    };
-    add_credit(item.current_artist);
-    add_credit(item.upload_time);
-    TextBlock byline = text(credits, 11.5, false, true);
-    byline.TextWrapping(TextWrapping::NoWrap);
-    byline.TextTrimming(TextTrimming::CharacterEllipsis);
-    byline.HorizontalAlignment(HorizontalAlignment::Left);
-    byline.VerticalAlignment(VerticalAlignment::Center);
-    meta.Children().Append(byline);
+        std::string credits;
+        auto add_credit = [&credits](const std::optional<std::string>& value) {
+            if (!value || value->empty()) return;
+            if (!credits.empty()) credits += " \xC2\xB7 ";  // middle dot
+            credits += *value;
+        };
+        add_credit(item.current_artist);
+        add_credit(item.upload_time);
+        TextBlock byline = text(credits, 11.5, false, true);
+        byline.TextWrapping(TextWrapping::NoWrap);
+        byline.TextTrimming(TextTrimming::CharacterEllipsis);
+        byline.HorizontalAlignment(HorizontalAlignment::Left);
+        byline.VerticalAlignment(VerticalAlignment::Center);
+        meta.Children().Append(byline);
 
-    if (item.views && !item.views->empty()) {
-        StackPanel view_row;
-        view_row.Orientation(Orientation::Horizontal);
-        view_row.Spacing(4.0);
-        view_row.HorizontalAlignment(HorizontalAlignment::Right);
-        view_row.VerticalAlignment(VerticalAlignment::Center);
-        FontIcon eye;
-        eye.Glyph(glyph(0xE7B3));
-        eye.FontSize(10.5);
-        eye.Foreground(brush(palette().text_muted));
-        TextBlock views = text(*item.views, 11.5, false, true);
-        view_row.Children().Append(eye);
-        view_row.Children().Append(views);
-        Grid::SetColumn(view_row, 1);
-        meta.Children().Append(view_row);
+        if (item.views && !item.views->empty()) {
+            StackPanel view_row;
+            view_row.Orientation(Orientation::Horizontal);
+            view_row.Spacing(4.0);
+            view_row.HorizontalAlignment(HorizontalAlignment::Right);
+            view_row.VerticalAlignment(VerticalAlignment::Center);
+            FontIcon eye;
+            eye.Glyph(glyph(0xE7B3));
+            eye.FontSize(10.5);
+            eye.Foreground(brush(palette().text_muted));
+            TextBlock views = text(*item.views, 11.5, false, true);
+            view_row.Children().Append(eye);
+            view_row.Children().Append(views);
+            Grid::SetColumn(view_row, 1);
+            meta.Children().Append(view_row);
+        }
+        body.Children().Append(meta);
     }
-    body.Children().Append(meta);
 
     Button card;
     card.Content(body);
