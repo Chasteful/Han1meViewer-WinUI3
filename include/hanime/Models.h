@@ -84,6 +84,8 @@ struct MyListState {
 
 struct Playlist {
     std::optional<std::string> playlist_name;
+    // Code from the title link's `?list=...` query, used to open the playlist page.
+    std::optional<std::string> list_code;
     std::vector<HanimeInfo> video;
 };
 

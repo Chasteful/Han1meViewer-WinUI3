@@ -265,6 +265,10 @@ private:
     static bool item_matches(const NavEntry& entry, ui::Route route, const std::string& param) {
         if (entry.route == ui::Route::Search) return route == ui::Route::Search;
         if (entry.route == ui::Route::Settings) return route == ui::Route::Settings;
+        if (entry.route == ui::Route::Library && entry.param == "playlists") {
+            return route == ui::Route::Library &&
+                   (param == "playlists" || param.rfind("playlists?", 0) == 0);
+        }
         return entry.route == route && entry.param == param;
     }
 

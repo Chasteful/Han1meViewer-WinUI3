@@ -8,6 +8,7 @@
 #include "pch.h"
 #include "Views.h"
 #include "Ui.h"
+#include "VideoCard.h"
 #include "AppContext.h"
 #include "hanime/Error.h"
 #include "hanime/Service.h"
@@ -563,16 +564,39 @@ CommentReaction optimistic_reaction(const CommentReaction& a, bool positive) {
     return r;
 }
 
-// A clickable library/episode card: small cover + wrapped title + muted meta, light surface.
+// A clickable series episode row: enlarged cover + wrapped title + muted meta, light surface.
 // The caller wires on_click with the weak_ptr guard.
+Button side_link_button(std::string label, double font_size) {
+    Button b;
+    TextBlock t = text(std::move(label), font_size, true, false);
+    t.Foreground(brush(palette().accent));
+    t.TextWrapping(TextWrapping::NoWrap);
+    t.TextTrimming(TextTrimming::CharacterEllipsis);
+    b.Content(t);
+    b.Padding(Thickness{0, 1, 0, 1});
+    b.MinWidth(0);
+    b.MinHeight(0);
+    b.HorizontalAlignment(HorizontalAlignment::Left);
+    b.VerticalAlignment(VerticalAlignment::Center);
+    b.Background(brush(0x000000, 0.0));
+    b.BorderThickness(Thickness{0, 0, 0, 0});
+    b.CornerRadius(CornerRadius{4, 4, 4, 4});
+    auto res = b.Resources();
+    const Palette pal = palette();
+    res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(pal.subtle_hover));
+    res.Insert(box_value(L"ButtonBackgroundPressed"), brush(pal.subtle_pressed));
+    res.Insert(box_value(L"ButtonBackgroundDisabled"), brush(0x000000, 0.0));
+    return b;
+}
+
 Button media_row_button(const HanimeInfo& item, bool current) {
     auto const pal = palette();
     Button b;
     b.HorizontalAlignment(HorizontalAlignment::Stretch);
     b.HorizontalContentAlignment(HorizontalAlignment::Stretch);
     b.VerticalContentAlignment(VerticalAlignment::Center);
-    b.Padding(Thickness{8, 8, 10, 8});
-    b.MinHeight(76);
+    b.Padding(Thickness{7, 7, 7, 7});
+    b.MinHeight(106);
     b.CornerRadius(CornerRadius{8, 8, 8, 8});
     b.BorderThickness(Thickness{1, 1, 1, 1});
 
@@ -609,9 +633,12 @@ Button media_row_button(const HanimeInfo& item, bool current) {
     // template flip PointerOver -> Normal while the cursor never left the row.
     g.IsHitTestVisible(false);
 
-    Border cover = round_image(item.cover_url, 108, 61, 6);
-    cover.VerticalAlignment(VerticalAlignment::Center);
-    g.Children().Append(cover);
+    Grid cover_host;
+    cover_host.VerticalAlignment(VerticalAlignment::Center);
+    Border cover = round_image(item.cover_url, 162, 91.5, 6);
+    cover_host.Children().Append(cover);
+    if (current) cover_host.Children().Append(video_playing_overlay(6.0));
+    g.Children().Append(cover_host);
 
     StackPanel info;
     info.Spacing(4);
@@ -673,6 +700,10 @@ private:
     void build_player_ui_();
     void ensure_timer_();
     void apply_layout_(double width);
+    void layout_related_(double main_width);
+    void update_side_viewport_();
+    void update_sticky_side_();
+    void reset_sticky_side_();
     void load_detail_();
     void on_detail_loaded_(HanimeVideo v, Settings st);
     void on_detail_error_(const std::string& message);
@@ -751,7 +782,7 @@ private:
     UIElement build_side_();
     UIElement build_info_();
     UIElement build_tags_();
-    UIElement build_related_();
+    Grid build_related_();
     UIElement build_comments_();
 
     void toggle_subscribe_();
@@ -845,6 +876,9 @@ private:
     ColumnDefinition body_side_col_{nullptr};
     StackPanel main_col_{nullptr};
     StackPanel side_col_{nullptr};
+    ScrollViewer side_list_{nullptr};
+    TranslateTransform sticky_side_transform_{nullptr};
+    double sticky_side_y_ = 0.0;
     TextBlock version_label_{nullptr};
     ComboBox version_box_{nullptr};
     ComboBox quality_box_{nullptr};
@@ -965,7 +999,8 @@ private:
     Button comments_tab_button_{nullptr};
     Button related_tab_button_{nullptr};
     StackPanel comments_panel_{nullptr};
-    StackPanel related_panel_{nullptr};
+    Grid related_panel_{nullptr};
+    std::vector<Button> related_cards_;
     bool related_tab_active_ = false;
     bool has_side_panel_ = false;
 
@@ -1134,6 +1169,19 @@ void VideoView::build_shell_() {
     build_player_ui_();
 
     std::weak_ptr<VideoView> weak = weak_from_this();
+    page_scroll_.ViewChanged(
+        [weak](IInspectable const&, ScrollViewerViewChangedEventArgs const&) {
+            if (auto self = weak.lock()) {
+                if (self->alive_.load()) self->update_sticky_side_();
+            }
+        });
+    page_scroll_.SizeChanged([weak](IInspectable const&, SizeChangedEventArgs const&) {
+        if (auto self = weak.lock()) {
+            if (!self->alive_.load()) return;
+            self->update_side_viewport_();
+            self->update_sticky_side_();
+        }
+    });
     root_.SizeChanged([weak](IInspectable const&, SizeChangedEventArgs const& args) {
         if (auto self = weak.lock()) {
             if (self->alive_.load()) self->apply_layout_(args.NewSize().Width);
@@ -1594,6 +1642,7 @@ void VideoView::build_player_ui_() {
 void VideoView::apply_layout_(double width) {
     if (!root_) return;
     if (is_immersive_()) {
+        reset_sticky_side_();
         update_responsive_controls_(width > 0.0 ? width : root_.ActualWidth());
         return;
     }
@@ -1637,12 +1686,13 @@ void VideoView::apply_layout_(double width) {
             } catch (...) {
             }
         }
-        if (tags_grid_ && !tag_chips_.empty()) {
-            const double main_width = narrow ? page_width
-                                             : std::max(200.0, page_width - (has_side_panel_ ? kVideoSideWidth + 24.0 : 0.0));
-            layout_tags_(std::max(160.0, main_width - 2.0));
-        }
+        const double main_width = narrow ? page_width
+                                         : std::max(200.0, page_width - (has_side_panel_ ? kVideoSideWidth + 24.0 : 0.0));
+        if (tags_grid_ && !tag_chips_.empty()) layout_tags_(std::max(160.0, main_width - 2.0));
+        layout_related_(main_width);
+        update_side_viewport_();
         update_picker_layout_();
+        update_sticky_side_();
     }
     update_responsive_controls_(page_width);
 }
@@ -2835,6 +2885,11 @@ void VideoView::show_detail_loading_() {
     page_panel_.Children().Clear();
     body_grid_ = nullptr;
     side_col_ = nullptr;
+    side_list_ = nullptr;
+    sticky_side_transform_ = nullptr;
+    sticky_side_y_ = 0.0;
+    related_panel_ = nullptr;
+    related_cards_.clear();
     main_col_ = nullptr;
     picker_host_ = nullptr;
     StackPanel box;
@@ -2856,6 +2911,11 @@ void VideoView::show_detail_error_(const std::string& message) {
     page_panel_.Children().Clear();
     body_grid_ = nullptr;
     side_col_ = nullptr;
+    side_list_ = nullptr;
+    sticky_side_transform_ = nullptr;
+    sticky_side_y_ = 0.0;
+    related_panel_ = nullptr;
+    related_cards_.clear();
     main_col_ = nullptr;
     picker_host_ = nullptr;
     StackPanel box;
@@ -3746,38 +3806,137 @@ void VideoView::start_download_(int source_index) {
 UIElement VideoView::build_side_() {
     auto weak = weak_from_this();
     side_col_ = StackPanel{};
-    side_col_.Spacing(16);
+    side_col_.Spacing(0);
     side_col_.HorizontalAlignment(HorizontalAlignment::Stretch);
+    side_col_.VerticalAlignment(VerticalAlignment::Top);
+    sticky_side_transform_ = TranslateTransform{};
+    side_col_.RenderTransform(sticky_side_transform_);
+    sticky_side_y_ = 0.0;
+    side_list_ = nullptr;
     has_side_panel_ = false;
 
-    // The side column only carries the playlist now: the author and work-info blocks moved into
-    // the main column and related videos live in the "相关推荐" tab next to the comments.
-    if (video_.playlist && !video_.playlist->video.empty()) {
-        StackPanel inner;
-        inner.Spacing(7);
-        std::string list_title = "播放列表";
-        if (video_.playlist->playlist_name && !video_.playlist->playlist_name->empty()) {
-            list_title += " · " + *video_.playlist->playlist_name;
-        }
-        inner.Children().Append(section_heading(list_title, 17.0));
-        int shown = 0;
-        for (const auto& item : video_.playlist->video) {
-            if (item.video_code.empty()) continue;
-            Button row = media_row_button(item, item.video_code == code_);
-            on_click(row, [weak, target = item.video_code]() {
-                if (auto self = weak.lock()) {
-                    if (!self->alive_.load()) return;
-                    if (target != self->code_) host().open_video(target);
-                }
-            });
-            inner.Children().Append(row);
-            if (++shown >= 24) break;
-        }
-        if (shown == 0) inner.Children().Append(meta_text("播放列表为空。", 12.5));
-        side_col_.Children().Append(card(inner, 12.0, 14.0));
-        has_side_panel_ = true;
+    // The side column only carries the series playlist: the author and work-info blocks moved
+    // into the main column and related videos live in the "相关推荐" tab next to the comments.
+    if (!video_.playlist || video_.playlist->video.empty()) {
+        side_col_.Visibility(Visibility::Collapsed);
+        return side_col_;
     }
-    if (!has_side_panel_) side_col_.Visibility(Visibility::Collapsed);
+    const Playlist& playlist = *video_.playlist;
+    bool any_episode = false;
+    for (const auto& item : playlist.video) {
+        if (!item.video_code.empty()) {
+            any_episode = true;
+            break;
+        }
+    }
+    if (!any_episode) {
+        side_col_.Visibility(Visibility::Collapsed);
+        return side_col_;
+    }
+
+    auto const pal = palette();
+    Border frame;
+    frame.Background(brush(pal.card));
+    frame.BorderBrush(brush(pal.border));
+    frame.BorderThickness(Thickness{1, 1, 1, 1});
+    frame.CornerRadius(CornerRadius{12, 12, 12, 12});
+    frame.Padding(Thickness{12, 14, 10, 12});
+    frame.HorizontalAlignment(HorizontalAlignment::Stretch);
+    frame.VerticalAlignment(VerticalAlignment::Top);
+
+    Grid layout;
+    layout.RowDefinitions().Append(row_def(GridLength{0, GridUnitType::Auto}));
+    layout.RowDefinitions().Append(row_def(GridLength{1, GridUnitType::Star}));
+
+    StackPanel header;
+    header.Spacing(4);
+    header.Margin(Thickness{0, 0, 2, 9});
+    header.Children().Append(section_heading("系列影片", 17.0));
+
+    const std::string list_name =
+        (playlist.playlist_name && !playlist.playlist_name->empty()) ? *playlist.playlist_name
+                                                                     : std::string("播放列表");
+    if (playlist.list_code && !playlist.list_code->empty()) {
+        Button list_link = side_link_button(list_name, 15.0);
+        on_click(list_link, [weak, code = *playlist.list_code, name = list_name]() {
+            if (auto self = weak.lock()) {
+                if (self->alive_.load()) host().open_playlist(code, name);
+            }
+        });
+        header.Children().Append(list_link);
+    } else {
+        TextBlock list_label = wrapped(list_name, 15.0, true, false);
+        list_label.MaxLines(2);
+        list_label.TextTrimming(TextTrimming::CharacterEllipsis);
+        header.Children().Append(list_label);
+    }
+
+    std::string artist_name;
+    std::optional<std::string> artist_id;
+    if (video_.artist) {
+        artist_name = video_.artist->name;
+        if (video_.artist->user_id && !video_.artist->user_id->empty()) artist_id = video_.artist->user_id;
+    }
+    if (artist_name.empty()) artist_name = "未知作者";
+    StackPanel byline;
+    byline.Orientation(Orientation::Horizontal);
+    byline.Spacing(0);
+    if (artist_id) {
+        Button artist_link = side_link_button(artist_name, 13.0);
+        on_click(artist_link, [weak, id = *artist_id]() {
+            if (auto self = weak.lock()) {
+                if (self->alive_.load()) host().open_user(id);
+            }
+        });
+        byline.Children().Append(artist_link);
+    } else {
+        TextBlock artist_label = text(artist_name, 13.0, false, false);
+        artist_label.VerticalAlignment(VerticalAlignment::Center);
+        byline.Children().Append(artist_label);
+    }
+    TextBlock count_label =
+        meta_text(" · " + std::to_string(playlist.video.size()) + " 部影片", 12.5);
+    count_label.VerticalAlignment(VerticalAlignment::Center);
+    byline.Children().Append(count_label);
+    header.Children().Append(byline);
+    layout.Children().Append(header);
+
+    ScrollViewer list;
+    list.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
+    list.VerticalScrollMode(ScrollMode::Auto);
+    list.HorizontalScrollBarVisibility(ScrollBarVisibility::Disabled);
+    list.HorizontalScrollMode(ScrollMode::Disabled);
+    list.HorizontalAlignment(HorizontalAlignment::Stretch);
+    list.VerticalAlignment(VerticalAlignment::Stretch);
+    ScrollViewer::SetIsVerticalScrollChainingEnabled(list, false);
+
+    StackPanel episodes;
+    episodes.Spacing(7.0);
+    episodes.Margin(Thickness{0, 0, 2, 0});
+    for (const auto& item : playlist.video) {
+        if (item.video_code.empty()) continue;
+        const bool current = item.video_code == code_;
+        Button row = media_row_button(item, current);
+        on_click(row, [weak, target = item.video_code]() {
+            if (auto self = weak.lock()) {
+                if (!self->alive_.load()) return;
+                if (target != self->code_) host().open_video(target);
+            }
+        });
+        episodes.Children().Append(row);
+    }
+    list.Content(episodes);
+    Grid::SetRow(list, 1);
+    layout.Children().Append(list);
+    frame.Child(layout);
+    side_col_.Children().Append(frame);
+    side_list_ = list;
+    side_col_.SizeChanged([weak](IInspectable const&, SizeChangedEventArgs const&) {
+        if (auto self = weak.lock()) {
+            if (self->alive_.load()) self->update_sticky_side_();
+        }
+    });
+    has_side_panel_ = true;
     return side_col_;
 }
 
@@ -3925,25 +4084,114 @@ void VideoView::toggle_intro_() {
     }
 }
 
-UIElement VideoView::build_related_() {
+Grid VideoView::build_related_() {
     auto weak = weak_from_this();
-    StackPanel list;
-    list.Spacing(8.0);
+    related_panel_ = Grid{};
+    related_panel_.RowSpacing(kVideoCardGap);
+    related_panel_.ColumnSpacing(kVideoCardGap);
+    related_panel_.HorizontalAlignment(HorizontalAlignment::Stretch);
+    related_cards_.clear();
     int shown = 0;
-    for (const auto& item : video_.related_hanimes) {
-        if (item.video_code.empty()) continue;
-        Button row = media_row_button(item, item.video_code == code_);
-        on_click(row, [weak, target = item.video_code]() {
+    for (const auto& source : video_.related_hanimes) {
+        if (source.video_code.empty()) continue;
+        HanimeInfo item = source;
+        item.is_playing = item.video_code == code_;
+        Button card = build_video_card(item, true, kVideoCardTargetWidth, true).card;
+        on_click(card, [weak, target = item.video_code]() {
             if (auto self = weak.lock()) {
                 if (!self->alive_.load()) return;
                 if (target != self->code_) host().open_video(target);
             }
         });
-        list.Children().Append(row);
+        related_panel_.Children().Append(card);
+        related_cards_.push_back(card);
         if (++shown >= 24) break;
     }
-    if (shown == 0) list.Children().Append(meta_text("暂无相关推荐。", 13.0));
-    return list;
+    if (shown == 0) {
+        related_panel_.Children().Append(meta_text("暂无相关推荐。", 13.0));
+    }
+    return related_panel_;
+}
+
+void VideoView::layout_related_(double main_width) {
+    if (!related_panel_) return;
+    try {
+        related_panel_.ColumnDefinitions().Clear();
+        related_panel_.RowDefinitions().Clear();
+        if (related_cards_.empty()) return;
+        const double available = std::max(160.0, main_width);
+        const int cols = std::clamp(
+            static_cast<int>(std::floor((available + kVideoCardGap) /
+                                        (kVideoCardTargetWidth + kVideoCardGap))),
+            1, 8);
+        const int rows = (static_cast<int>(related_cards_.size()) + cols - 1) / cols;
+        for (int c = 0; c < cols; ++c) {
+            related_panel_.ColumnDefinitions().Append(
+                col_def(GridLength{1.0, GridUnitType::Star}));
+        }
+        for (int r = 0; r < rows; ++r) {
+            related_panel_.RowDefinitions().Append(row_def(GridLength{0.0, GridUnitType::Auto}));
+        }
+        for (size_t i = 0; i < related_cards_.size(); ++i) {
+            const int index = static_cast<int>(i);
+            Grid::SetColumn(related_cards_[i], index % cols);
+            Grid::SetRow(related_cards_[i], index / cols);
+        }
+    } catch (...) {
+    }
+}
+
+void VideoView::reset_sticky_side_() {
+    sticky_side_y_ = 0.0;
+    if (!sticky_side_transform_) return;
+    try {
+        sticky_side_transform_.Y(0.0);
+    } catch (...) {
+    }
+}
+
+void VideoView::update_side_viewport_() {
+    if (!side_col_) return;
+    try {
+        const bool constrain = has_side_panel_ && !narrow_mode_applied_ && !is_immersive_();
+        double viewport = page_scroll_ ? page_scroll_.ViewportHeight() : 0.0;
+        if (!(viewport > 0.0) && root_) viewport = root_.ActualHeight();
+        const double target =
+            (constrain && viewport > 0.0) ? viewport : std::numeric_limits<double>::quiet_NaN();
+        const double current = side_col_.MaxHeight();
+        if (std::isnan(target)) {
+            if (!std::isnan(current)) side_col_.MaxHeight(target);
+        } else if (std::isnan(current) || std::abs(current - target) > 0.5) {
+            side_col_.MaxHeight(target);
+        }
+    } catch (...) {
+    }
+}
+
+void VideoView::update_sticky_side_() {
+    if (!sticky_side_transform_ || !side_col_ || !body_grid_ || !page_panel_ || !page_scroll_ ||
+        !has_side_panel_ || narrow_mode_applied_ || is_immersive_() ||
+        page_scroll_.Visibility() != Visibility::Visible) {
+        reset_sticky_side_();
+        return;
+    }
+    double y = 0.0;
+    try {
+        const double natural_top =
+            body_grid_.TransformToVisual(page_panel_)
+                .TransformPoint(winrt::Windows::Foundation::Point{0.0f, 0.0f})
+                .Y;
+        const double max_shift = std::max(0.0, body_grid_.ActualHeight() - side_col_.ActualHeight());
+        y = std::clamp(page_scroll_.VerticalOffset() - natural_top, 0.0, max_shift);
+    } catch (...) {
+        y = 0.0;
+    }
+    if (std::abs(y - sticky_side_y_) <= 0.5) return;
+    try {
+        sticky_side_transform_.Y(y);
+        sticky_side_y_ = y;
+    } catch (...) {
+    }
 }
 
 void VideoView::set_info_tab_(bool related) {
@@ -4028,7 +4276,7 @@ UIElement VideoView::build_body_() {
     tab_bar.Children().Append(related_tab_button_);
 
     comments_panel_ = build_comments_().as<StackPanel>();
-    related_panel_ = build_related_().as<StackPanel>();
+    related_panel_ = build_related_();
     related_panel_.Visibility(Visibility::Collapsed);
 
     main_col_.Children().Append(tab_bar);
@@ -4050,6 +4298,11 @@ UIElement VideoView::build_body_() {
     Grid::SetRow(side_col_, 0);
     body_grid_.Children().Append(side_col_);
     body_grid_.ColumnSpacing(has_side_panel_ ? 24.0 : 0.0);
+    body_grid_.SizeChanged([weak](IInspectable const&, SizeChangedEventArgs const&) {
+        if (auto self = weak.lock()) {
+            if (self->alive_.load()) self->update_sticky_side_();
+        }
+    });
 
     narrow_mode_applied_ = false;
     update_picker_layout_();
@@ -4061,6 +4314,9 @@ void VideoView::render_content_() {
     page_panel_.Children().Clear();
     body_grid_ = nullptr;
     side_col_ = nullptr;
+    side_list_ = nullptr;
+    sticky_side_transform_ = nullptr;
+    sticky_side_y_ = 0.0;
     main_col_ = nullptr;
     picker_host_ = nullptr;
     intro_body_ = nullptr;
@@ -4090,6 +4346,7 @@ void VideoView::render_content_() {
     related_tab_button_ = nullptr;
     comments_panel_ = nullptr;
     related_panel_ = nullptr;
+    related_cards_.clear();
     related_tab_active_ = false;
     has_side_panel_ = false;
     if (!video_loaded_) return;

@@ -5,10 +5,34 @@
 namespace hanime::ui {
 namespace {
 AppHost* g_host = nullptr;
+
+std::string encode_component(const std::string& value) {
+    static const char* kHex = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(value.size() * 3);
+    for (unsigned char c : value) {
+        const bool unreserved = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                                (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~';
+        if (unreserved) {
+            out.push_back(static_cast<char>(c));
+        } else {
+            out.push_back('%');
+            out.push_back(kHex[(c >> 4) & 0x0F]);
+            out.push_back(kHex[c & 0x0F]);
+        }
+    }
+    return out;
 }
+}  // namespace
 
 AppHost& host() { return *g_host; }
 void set_host(AppHost* h) { g_host = h; }
+
+std::string playlist_param_for(const std::string& list_code, const std::string& title) {
+    std::string param = "playlists?list=" + encode_component(list_code);
+    if (!title.empty()) param += "&title=" + encode_component(title);
+    return param;
+}
 
 void ui_log(const std::string& message) {
     try {

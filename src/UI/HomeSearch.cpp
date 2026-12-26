@@ -14,6 +14,7 @@
 
 #include "AppContext.h"
 #include "Ui.h"
+#include "VideoCard.h"
 
 #include "hanime/Error.h"
 #include "hanime/Models.h"
@@ -141,8 +142,7 @@ using winrt::box_value;
 constexpr double kPagePadX = 36.0;
 constexpr double kPagePadTop = 26.0;
 constexpr double kPagePadBottom = 36.0;
-constexpr double kGridGap = 16.0;
-constexpr double kTargetCardWidth = 236.0;
+constexpr double kGridGap = kVideoCardGap;
 
 std::wstring glyph(uint32_t code) { return std::wstring(1, static_cast<wchar_t>(code)); }
 
@@ -191,7 +191,8 @@ double page_content_width(double root_width) {
 
 int results_columns_for(double root_width) {
     const double content = page_content_width(root_width);
-    const int cols = static_cast<int>(std::floor((content + kGridGap) / (kTargetCardWidth + kGridGap)));
+    const int cols =
+        static_cast<int>(std::floor((content + kGridGap) / (kVideoCardTargetWidth + kGridGap)));
     return std::max(1, std::min(6, cols));
 }
 
@@ -231,181 +232,6 @@ Button icon_label_button(const std::wstring& icon_glyph, const std::string& labe
     b.FontSize(font_size);
     b.MinWidth(0);
     return b;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Shared video card
-// ---------------------------------------------------------------------------------------------
-
-struct VideoCardParts {
-    Button card{nullptr};
-    Border cover{nullptr};
-};
-
-VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge,
-                                double card_width, bool fluid) {
-    const double inner_width = std::max(80.0, card_width - 16.0);
-    const double cover_height = std::max(104.0, std::min(196.0, std::round(inner_width * 0.5625)));
-
-    StackPanel body;
-    body.Spacing(7);
-    body.Padding(Thickness{8, 8, 8, 10});
-
-    Grid cover_host;
-    Border cover = round_image(item.cover_url, inner_width, cover_height, 6.0);
-    if (fluid) {
-        cover.Width(std::numeric_limits<double>::quiet_NaN());
-        cover.HorizontalAlignment(HorizontalAlignment::Stretch);
-        if (Image image = cover.Child().try_as<Image>()) {
-            image.Width(std::numeric_limits<double>::quiet_NaN());
-            image.Height(std::numeric_limits<double>::quiet_NaN());
-            image.HorizontalAlignment(HorizontalAlignment::Stretch);
-            image.VerticalAlignment(VerticalAlignment::Stretch);
-        }
-        if (RectangleGeometry clip = cover.Clip().try_as<RectangleGeometry>()) {
-            cover.SizeChanged([clip](winrt::Windows::Foundation::IInspectable const&,
-                                     SizeChangedEventArgs const& args) {
-                const double w = args.NewSize().Width;
-                const double h = args.NewSize().Height;
-                if (w > 0.0 && h > 0.0) {
-                    clip.Rect(winrt::Windows::Foundation::Rect{0.0f, 0.0f, static_cast<float>(w),
-                                                               static_cast<float>(h)});
-                }
-            });
-        }
-    }
-    cover_host.Children().Append(cover);
-    if (show_duration_badge) {
-        const bool has_like_rate = item.like_rate && !item.like_rate->empty();
-        const bool has_duration = item.duration && !item.duration->empty();
-        if (has_like_rate || has_duration) {
-            auto make_badge = [](const auto& content) {
-                Border badge;
-                badge.Background(brush(0x000000, 0.3));
-                badge.CornerRadius(CornerRadius{4, 4, 4, 4});
-                badge.Padding(Thickness{6, 2, 6, 3});
-                badge.Child(content);
-                return badge;
-            };
-            StackPanel badges;
-            badges.Orientation(Orientation::Horizontal);
-            badges.Spacing(4);
-            badges.HorizontalAlignment(HorizontalAlignment::Right);
-            badges.VerticalAlignment(VerticalAlignment::Bottom);
-            badges.Margin(Thickness{0, 0, 6, 6});
-            if (has_like_rate) {
-                StackPanel row;
-                row.Orientation(Orientation::Horizontal);
-                row.Spacing(3);
-                row.VerticalAlignment(VerticalAlignment::Center);
-                FontIcon thumb;
-                thumb.Glyph(glyph(0xE8E1));  // Like
-                thumb.FontSize(10.5);
-                thumb.Foreground(brush(0xFFFFFF));
-                thumb.VerticalAlignment(VerticalAlignment::Center);
-                TextBlock rate = text(*item.like_rate, 11, true, false);
-                rate.Foreground(brush(0xFFFFFF));
-                row.Children().Append(thumb);
-                row.Children().Append(rate);
-                badges.Children().Append(make_badge(row));
-            }
-            if (has_duration) {
-                TextBlock dt;
-                dt.Text(hs(*item.duration));
-                dt.FontSize(11);
-                dt.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
-                dt.Foreground(brush(0xFFFFFF));
-                badges.Children().Append(make_badge(dt));
-            }
-            cover_host.Children().Append(badges);
-        }
-    }
-    body.Children().Append(cover_host);
-
-    TextBlock title;
-    title.Text(hs(item.title.empty() ? std::string("未命名作品") : item.title));
-    title.FontSize(14);
-    title.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
-    title.Foreground(brush(palette().text));
-    title.TextWrapping(TextWrapping::Wrap);
-    title.MaxLines(2);
-    title.TextTrimming(TextTrimming::CharacterEllipsis);
-    title.LineHeight(20);
-    title.Height(40);
-    body.Children().Append(title);
-
-    // Footer: artist + the site's own relative date on the left, view count pushed to the right.
-    Grid meta;
-    meta.MinHeight(18);
-    meta.ColumnSpacing(8);
-    meta.ColumnDefinitions().Append(ColumnDefinition());
-    meta.ColumnDefinitions().GetAt(0).Width(star_length());
-    meta.ColumnDefinitions().Append(ColumnDefinition());
-    meta.ColumnDefinitions().GetAt(1).Width(auto_length());
-
-    std::string credits;
-    auto add_credit = [&credits](const std::optional<std::string>& value) {
-        if (!value || value->empty()) return;
-        if (!credits.empty()) credits += " \xC2\xB7 ";  // middle dot
-        credits += *value;
-    };
-    add_credit(item.current_artist);
-    add_credit(item.upload_time);
-    TextBlock byline = text(credits, 12, false, true);
-    byline.TextWrapping(TextWrapping::NoWrap);
-    byline.TextTrimming(TextTrimming::CharacterEllipsis);
-    byline.HorizontalAlignment(HorizontalAlignment::Left);
-    byline.VerticalAlignment(VerticalAlignment::Center);
-    meta.Children().Append(byline);
-
-    if (item.views && !item.views->empty()) {
-        StackPanel view_row;
-        view_row.Orientation(Orientation::Horizontal);
-        view_row.Spacing(5);
-        view_row.HorizontalAlignment(HorizontalAlignment::Right);
-        view_row.VerticalAlignment(VerticalAlignment::Center);
-        FontIcon eye;
-        eye.Glyph(glyph(0xE7B3));
-        eye.FontSize(11);
-        eye.Foreground(brush(palette().text_muted));
-        TextBlock views = text(*item.views, 12, false, true);
-        view_row.Children().Append(eye);
-        view_row.Children().Append(views);
-        Grid::SetColumn(view_row, 1);
-        meta.Children().Append(view_row);
-    }
-    body.Children().Append(meta);
-
-    Button card;
-    card.Content(body);
-    if (!fluid) card.Width(card_width);
-    card.MinWidth(0);
-    card.MinHeight(0);
-    card.Padding(Thickness{0, 0, 0, 0});
-    card.HorizontalAlignment(fluid ? HorizontalAlignment::Stretch : HorizontalAlignment::Left);
-    card.VerticalAlignment(VerticalAlignment::Top);
-    card.HorizontalContentAlignment(HorizontalAlignment::Stretch);
-    card.VerticalContentAlignment(VerticalAlignment::Top);
-    card.Background(brush(palette().card));
-    card.BorderBrush(brush(palette().border));
-    card.BorderThickness(Thickness{1, 1, 1, 1});
-    card.CornerRadius(CornerRadius{8, 8, 8, 8});
-
-    auto res = card.Resources();
-    res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(palette().card_hover));
-    res.Insert(box_value(L"ButtonBackgroundPressed"), brush(palette().card_pressed));
-    res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(palette().border));
-    res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(palette().border));
-
-    if (!item.video_code.empty()) {
-        const std::string code = item.video_code;
-        on_click(card, [code]() { host().open_video(code); });
-    }
-    return VideoCardParts{card, cover};
-}
-
-Button make_video_card(const HanimeInfo& item, bool show_duration_badge, double card_width) {
-    return build_video_card(item, show_duration_badge, card_width, false).card;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -629,7 +455,7 @@ Button make_home_hero(const Banner& banner, double hero_width) {
 int home_columns_for(double root_width) {
     const double content = page_content_width(root_width);
     const int cols =
-        static_cast<int>(std::floor((content + kGridGap) / (kTargetCardWidth + kGridGap)));
+        static_cast<int>(std::floor((content + kGridGap) / (kVideoCardTargetWidth + kGridGap)));
     return std::max(1, std::min(8, cols));
 }
 

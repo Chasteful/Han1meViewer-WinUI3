@@ -308,10 +308,50 @@ bool open_local_file(const std::string& path) {
 enum class LibraryTab { Download, WatchLater, Saves, Playlists, Online, LocalHistory };
 enum class LoadPhase { Loading, Error, AuthRequired, Ready };
 
+std::string route_query_value(const std::string& param, const std::string& wanted) {
+    const size_t question = param.find('?');
+    if (question == std::string::npos) return {};
+    size_t start = question + 1;
+    while (start <= param.size()) {
+        size_t end = param.find('&', start);
+        if (end == std::string::npos) end = param.size();
+        const std::string pair = param.substr(start, end - start);
+        const size_t eq = pair.find('=');
+        const std::string key = pair.substr(0, eq);
+        if (key == wanted) {
+            const std::string raw = eq == std::string::npos ? std::string() : pair.substr(eq + 1);
+            auto hex = [](char c) -> int {
+                if (c >= '0' && c <= '9') return c - '0';
+                if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+                if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+                return -1;
+            };
+            std::string out;
+            out.reserve(raw.size());
+            for (size_t i = 0; i < raw.size(); ++i) {
+                if (raw[i] == '%' && i + 2 < raw.size()) {
+                    const int hi = hex(raw[i + 1]);
+                    const int lo = hex(raw[i + 2]);
+                    if (hi >= 0 && lo >= 0) {
+                        out.push_back(static_cast<char>((hi << 4) | lo));
+                        i += 2;
+                        continue;
+                    }
+                }
+                out.push_back(raw[i] == '+' ? ' ' : raw[i]);
+            }
+            return out;
+        }
+        if (end == param.size()) break;
+        start = end + 1;
+    }
+    return {};
+}
+
 LibraryTab library_tab_from_param(const std::string& param) {
     if (param == "downloads" || param == "download") return LibraryTab::Download;
     if (param == "saves") return LibraryTab::Saves;
-    if (param == "playlists") return LibraryTab::Playlists;
+    if (param == "playlists" || param.rfind("playlists?", 0) == 0) return LibraryTab::Playlists;
     if (param == "online") return LibraryTab::Online;
     if (param == "history" || param == "local_history") return LibraryTab::LocalHistory;
     return LibraryTab::WatchLater;
@@ -462,6 +502,14 @@ private:
 };
 
 LibraryView::LibraryView(const std::string& tab) : tab_(library_tab_from_param(tab)) {
+    if (tab.rfind("playlists?", 0) == 0) {
+        const std::string list_code = route_query_value(tab, "list");
+        if (!list_code.empty()) {
+            detail_open_ = true;
+            detail_code_ = list_code;
+            detail_title_ = route_query_value(tab, "title");
+        }
+    }
     auto const pal = palette();
     root_ = Grid{};
     root_.Background(brush(pal.bg));

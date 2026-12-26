@@ -1229,6 +1229,20 @@ std::optional<Playlist> parse_playlist(El* body, const std::string& base) {
         if (El* name_el = select_first(wrapper, "#playlist-top-block h4 a")) {
             std::string name = text_of(name_el);
             if (!name.empty()) playlist.playlist_name = name;
+            const std::string resolved = abs_attr(name_el, "href", base);
+            std::optional<std::string> list_code;
+            if (!resolved.empty() && parse_url(resolved).valid) {
+                list_code = url_query_param(resolved, "list");
+            }
+            if (!list_code) {
+                const size_t pos = resolved.find("list=");
+                if (pos != std::string::npos) list_code = resolved.substr(pos + 5);
+            }
+            if (list_code) {
+                const size_t end = list_code->find('&');
+                if (end != std::string::npos) list_code = list_code->substr(0, end);
+                if (!list_code->empty()) playlist.list_code = *list_code;
+            }
         }
         for (El* child : children) {
             auto code = video_code_from(attr_raw(child, "data-href").value_or(""));

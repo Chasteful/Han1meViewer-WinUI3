@@ -564,6 +564,7 @@ TEST(parse_video_extracts_full_detail) {
     if (video.playlist) {
         const Playlist& playlist = *video.playlist;
         CHECK_EQ(playlist.playlist_name, Opt("Playlist Name"));
+        CHECK_EQ(playlist.list_code, Opt("pl1"));
         CHECK_EQ(playlist.video.size(), size_t(2));
         if (!playlist.video.empty()) {
             const HanimeInfo& first = playlist.video[0];

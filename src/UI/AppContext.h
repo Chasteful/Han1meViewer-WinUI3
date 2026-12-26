@@ -12,6 +12,9 @@ enum class Route { Home, Search, Video, User, Library, Settings };
 // The result starts with '?' and uses percent-encoded `genre`, `query` and `tag` fields.
 std::string search_param_for(const std::string& query, const std::string& genre, const std::string& tag);
 
+// Library route parameter that opens one playlist directly: "playlists?list=<code>&title=<name>".
+std::string playlist_param_for(const std::string& list_code, const std::string& title = {});
+
 // Implemented by MainWindow. Views are plain C++ classes that call host() to navigate and
 // access shared services. Every blocking call must run off the UI thread.
 class AppHost {
@@ -26,6 +29,9 @@ public:
     virtual void open_video(const std::string& video_code) = 0;
     virtual void open_search(const std::string& query = {}) = 0;
     virtual void open_user(const std::string& user_id) { navigate(Route::User, user_id); }
+    virtual void open_playlist(const std::string& list_code, const std::string& title = {}) {
+        if (!list_code.empty()) navigate(Route::Library, playlist_param_for(list_code, title));
+    }
     virtual void open_search_filtered(const std::string& query, const std::string& genre,
                                       const std::string& tag) {
         navigate(Route::Search, search_param_for(query, genre, tag));
