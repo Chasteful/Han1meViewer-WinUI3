@@ -1,19 +1,23 @@
-// Video detail + player + comments page.
+// Video detail + player + comments page, libmpv (SwapChainPanel) backend.
 //
 // The whole page is built programmatically with C++/WinRT (WinUI 3). Every blocking
 // AppServices call runs on a detached worker thread; results are delivered back through
 // ui::host()'s dispatcher (ui_post) and guarded by weak_ptr + generation counters so a
-// late callback can never touch a torn-down page. The MediaPlayer / XAML controls are
-// only ever touched from the UI thread.
+// late callback can never touch a torn-down page. Playback is rendered by libmpv directly
+// into a SwapChainPanel inside this page (see UI/EmbeddedMpvPlayer / Playback/MpvClient);
+// the page owns both the video surface and the XAML player chrome.
+//
+// This backend is opt-in (Settings::player_backend == "mpv") because the GPU composition
+// path costs a lot of 3D engine time on 4K video. The default native MediaPlayer page is
+// in VideoPageMedia.cpp; make_video_view() at the bottom of this file dispatches to it.
 #include "pch.h"
 #include "Views.h"
 #include "Ui.h"
 #include "AppContext.h"
+#include "UI/EmbeddedMpvPlayer.h"
 #include "hanime/Error.h"
 #include "hanime/Service.h"
 
-#include <winrt/Windows.Media.Core.h>
-#include <winrt/Windows.Media.Playback.h>
 #include <winrt/Windows.ApplicationModel.DataTransfer.h>
 
 #include <algorithm>
@@ -42,11 +46,7 @@ using namespace winrt::Microsoft::UI::Xaml::Controls;
 using namespace winrt::Microsoft::UI::Xaml::Media;
 using winrt::Windows::Foundation::IInspectable;
 using winrt::Windows::Foundation::TimeSpan;
-using winrt::Windows::Foundation::Uri;
 using winrt::box_value;
-using winrt::Windows::Media::Core::MediaSource;
-using winrt::Windows::Media::Playback::MediaPlayer;
-using winrt::Windows::Media::Playback::MediaPlayerFailedEventArgs;
 
 namespace hanime::ui {
 namespace {
@@ -101,15 +101,6 @@ size_t utf8_codepoint_count(const std::string& s) {
         if ((c & 0xC0) != 0x80) ++n;
     }
     return n;
-}
-
-double ticks_to_seconds(const TimeSpan& t) {
-    return static_cast<double>(t.count()) / 10000000.0;
-}
-
-TimeSpan seconds_to_ticks(double seconds) {
-    if (!(seconds > 0.0) || seconds > 1.0e9) seconds = 0.0;
-    return TimeSpan{static_cast<int64_t>(std::llround(seconds * 10000000.0))};
 }
 
 TextBlock wrapped(std::string value, double font_size = 14.0, bool bold = false, bool muted = false) {
@@ -689,7 +680,9 @@ private:
     const std::vector<VideoSource>& current_sources_() const;
     void render_content_();
 
-    void ensure_player_();
+    std::shared_ptr<EmbeddedMpvPlayer> ensure_player_window_(const std::string& title, std::string* error);
+    void open_player_window_();
+    void on_player_window_closed_();
     void start_source_(bool keep_position);
     void retry_media_();
     void on_media_opened_();
@@ -818,8 +811,8 @@ private:
     bool suppress_version_ = false;
     bool suppress_quality_ = false;
 
-    MediaPlayerElement player_element_{nullptr};
-    MediaPlayer player_{nullptr};
+    std::shared_ptr<EmbeddedMpvPlayer> player_window_;
+    double closed_position_ = 0.0;
     bool media_opened_once_ = false;
     bool media_ready_ = false;
     bool media_failed_ = false;
@@ -835,7 +828,6 @@ private:
     Grid root_{nullptr};
     ScrollViewer page_scroll_{nullptr};
     StackPanel page_panel_{nullptr};
-    Border player_border_{nullptr};
     Grid media_overlay_{nullptr};
     StackPanel media_overlay_loading_{nullptr};
     StackPanel media_overlay_error_{nullptr};
@@ -853,6 +845,8 @@ private:
 
     // Custom player chrome (kept as members so state survives retries and mode changes).
     Grid player_stage_{nullptr};
+    Border player_border_{nullptr};
+    bool player_in_root_ = false;
     Border video_click_catcher_{nullptr};
     Grid player_top_bar_{nullptr};
     TextBlock top_title_text_{nullptr};
@@ -909,7 +903,6 @@ private:
     bool muted_ = false;
     int picture_mode_ = 0;
     winrt::Microsoft::UI::Xaml::DispatcherTimer tap_timer_{nullptr};
-    bool player_in_root_ = false;
     bool theater_mode_ = false;
     bool fullscreen_mode_ = false;
     bool compact_mode_ = false;
@@ -1028,37 +1021,49 @@ void VideoView::OnNavigatedFrom() {
 
     save_progress_now_(true);
 
-    // Leave any presentation mode before the page goes away; the host would otherwise keep the
-    // window in theater/fullscreen/compact state after navigating to another page.
-    if (theater_mode_ || fullscreen_mode_ || compact_mode_ || player_in_root_) {
-        theater_mode_ = false;
-        fullscreen_mode_ = false;
-        compact_mode_ = false;
-        theater_before_fullscreen_ = false;
-        fullscreen_before_compact_ = false;
-        theater_before_compact_ = false;
+    // Stop rendering and destroy mpv before the page goes away. The swap chain panel is a
+    // child of player_stage_, so remove it once the player has released the swap chain.
+    if (player_window_) {
+        auto player = player_window_;
+        player_window_.reset();
+        winrt::Microsoft::UI::Xaml::Controls::SwapChainPanel panel{nullptr};
         try {
-            host().set_compact_overlay(false);
+            panel = player->Panel();
         } catch (...) {
         }
         try {
-            host().set_window_fullscreen(false);
+            player->Close();
         } catch (...) {
         }
         try {
-            host().set_video_theater(false);
-        } catch (...) {
-        }
-        try {
-            if (player_in_root_ && root_ && player_section_) {
-                if (root_.Children().Size() > 0) root_.Children().RemoveAtEnd();
-                player_section_.Children().Append(player_border_);
+            if (panel && player_stage_) {
+                uint32_t index = 0;
+                if (player_stage_.Children().IndexOf(panel, index)) player_stage_.Children().RemoveAt(index);
             }
-            player_in_root_ = false;
-            if (page_scroll_) page_scroll_.Visibility(Visibility::Visible);
         } catch (...) {
         }
     }
+    // The immersive modes now operate on the main window, so always hand it back in its
+    // normal state even if the page is left while a mode is still active.
+    try {
+        host().set_compact_overlay(false);
+    } catch (...) {
+    }
+    try {
+        host().set_window_fullscreen(false);
+    } catch (...) {
+    }
+    try {
+        host().set_video_theater(false);
+    } catch (...) {
+    }
+    player_in_root_ = false;
+    theater_mode_ = false;
+    fullscreen_mode_ = false;
+    compact_mode_ = false;
+    theater_before_fullscreen_ = false;
+    fullscreen_before_compact_ = false;
+    theater_before_compact_ = false;
     if (tap_timer_) {
         try {
             tap_timer_.Stop();
@@ -1082,18 +1087,7 @@ void VideoView::OnNavigatedFrom() {
     ++reaction_seq_;
     pending_seek_.reset();
 
-    try {
-        if (player_) {
-            player_.Pause();
-            player_.Source(nullptr);
-        }
-    } catch (...) {
-    }
-    try {
-        if (player_element_) player_element_.SetMediaPlayer(nullptr);
-    } catch (...) {
-    }
-    player_ = nullptr;
+    closed_position_ = 0.0;
     media_ready_ = false;
     try {
         if (resume_prompt_) resume_prompt_.Visibility(Visibility::Collapsed);
@@ -1193,16 +1187,9 @@ void VideoView::build_player_ui_() {
     }
     media_overlay_.Children().Append(media_overlay_error_);
 
-    player_element_ = MediaPlayerElement{};
-    player_element_.AreTransportControlsEnabled(false);
-    player_element_.AutoPlay(true);
-    player_element_.Stretch(winrt::Microsoft::UI::Xaml::Media::Stretch::Uniform);
-    player_element_.HorizontalAlignment(HorizontalAlignment::Stretch);
-    player_element_.VerticalAlignment(VerticalAlignment::Stretch);
-
+    // Transparent overlay tree: libmpv paints the video into the native window below it, so the
+    // stage itself must not have an opaque background.
     player_stage_ = Grid{};
-    player_stage_.Background(brush(0x000000));
-    player_stage_.Children().Append(player_element_);
 
     std::weak_ptr<VideoView> weak = weak_from_this();
 
@@ -1543,13 +1530,18 @@ void VideoView::build_player_ui_() {
     player_bottom_bar_.Child(bottom_root);
     player_stage_.Children().Append(player_bottom_bar_);
 
-    player_border_ = Border{};
-    player_border_.Background(brush(0x000000));
-    player_border_.CornerRadius(CornerRadius{12, 12, 12, 12});
-    player_border_.HorizontalAlignment(HorizontalAlignment::Stretch);
-    player_border_.Height(player_height_);
-    player_border_.Child(player_stage_);
-    player_border_.Margin(Thickness{0, 2, 0, 0});
+    // The player is created as soon as the detail request finishes. The SwapChainPanel is
+    // inserted at the bottom of player_stage_ by ensure_player_window_.
+    {
+        player_border_ = Border{};
+        player_border_.Background(brush(0x000000, 1.0));
+        player_border_.CornerRadius(CornerRadius{12, 12, 12, 12});
+        player_border_.HorizontalAlignment(HorizontalAlignment::Stretch);
+        player_border_.VerticalAlignment(VerticalAlignment::Stretch);
+        player_border_.Height(player_height_);
+        player_border_.Margin(Thickness{0, 2, 0, 0});
+        player_border_.Child(player_stage_);
+    }
 
     build_context_menu_();
     build_settings_flyout_();
@@ -1593,10 +1585,6 @@ void VideoView::build_player_ui_() {
 
 void VideoView::apply_layout_(double width) {
     if (!root_) return;
-    if (is_immersive_()) {
-        update_responsive_controls_(width > 0.0 ? width : root_.ActualWidth());
-        return;
-    }
     const double page_width = std::min(std::max(width - 2.0 * kVideoSideMargin, 300.0), kVideoMaxWidth);
     try {
         if (std::abs(page_panel_.Width() - page_width) > 1.0) page_panel_.Width(page_width);
@@ -1607,8 +1595,7 @@ void VideoView::apply_layout_(double width) {
     if (std::abs(h - player_height_) > 1.0) {
         player_height_ = h;
         try {
-            if (player_element_) player_element_.Height(h);
-            if (player_border_) player_border_.Height(h);
+            if (player_border_ && !is_immersive_()) player_border_.Height(h);
         } catch (...) {
         }
     }
@@ -1656,9 +1643,9 @@ bool VideoView::is_immersive_() const {
 }
 
 bool VideoView::is_playing_() const {
-    if (!player_) return false;
+    if (!player_window_ || !player_window_->IsAlive()) return false;
     try {
-        return player_.PlaybackSession().PlaybackState() == winrt::Windows::Media::Playback::MediaPlaybackState::Playing;
+        return !player_window_->Paused();
     } catch (...) {
         return false;
     }
@@ -1738,7 +1725,10 @@ void VideoView::update_immersive_ui_() {
     try {
         if (immersive) {
             if (!player_in_root_ && player_section_) {
-                if (player_section_.Children().Size() > 0) player_section_.Children().RemoveAtEnd();
+                uint32_t index = 0;
+                if (player_section_.Children().IndexOf(player_border_, index)) {
+                    player_section_.Children().RemoveAt(index);
+                }
                 root_.Children().Append(player_border_);
                 player_in_root_ = true;
             }
@@ -1748,15 +1738,11 @@ void VideoView::update_immersive_ui_() {
             player_border_.CornerRadius(CornerRadius{0, 0, 0, 0});
             player_border_.HorizontalAlignment(HorizontalAlignment::Stretch);
             player_border_.VerticalAlignment(VerticalAlignment::Stretch);
-            if (player_element_) {
-                player_element_.Height(std::numeric_limits<double>::quiet_NaN());
-                player_element_.HorizontalAlignment(HorizontalAlignment::Stretch);
-                player_element_.VerticalAlignment(VerticalAlignment::Stretch);
-            }
         } else {
-            if (player_in_root_ && player_section_) {
-                if (root_.Children().Size() > 0) root_.Children().RemoveAtEnd();
-                player_section_.Children().Append(player_border_);
+            if (player_in_root_) {
+                uint32_t index = 0;
+                if (root_.Children().IndexOf(player_border_, index)) root_.Children().RemoveAt(index);
+                if (player_section_) player_section_.Children().Append(player_border_);
                 player_in_root_ = false;
             }
             if (page_scroll_) page_scroll_.Visibility(Visibility::Visible);
@@ -1765,11 +1751,6 @@ void VideoView::update_immersive_ui_() {
             player_border_.CornerRadius(CornerRadius{12, 12, 12, 12});
             player_border_.HorizontalAlignment(HorizontalAlignment::Stretch);
             player_border_.VerticalAlignment(VerticalAlignment::Stretch);
-            if (player_element_) {
-                player_element_.Height(player_height_);
-                player_element_.HorizontalAlignment(HorizontalAlignment::Stretch);
-                player_element_.VerticalAlignment(VerticalAlignment::Stretch);
-            }
         }
         if (player_top_bar_) {
             player_top_bar_.Visibility(immersive ? Visibility::Visible : Visibility::Collapsed);
@@ -1965,7 +1946,6 @@ void VideoView::exit_current_mode_() {
         exit_theater_();
     }
 }
-
 // Begin a scrub gesture. Like Chromium, the video is paused for the duration of the drag and
 // the new position is written to the player only once, on release; otherwise every thumb
 // movement would issue another ranged request to the media server.
@@ -1977,9 +1957,9 @@ void VideoView::begin_progress_drag_() {
     // Only a player that is actually advancing is paused and resumed afterwards. A paused
     // video stays paused, and a source that is still opening/buffering is left alone so its
     // pending auto-play is not disturbed (there are no seeks during the drag either way).
-    if (player_ && media_ready_ && is_playing_()) {
+    if (player_window_ && media_ready_ && is_playing_()) {
         try {
-            player_.Pause();
+            player_window_->SetPaused(true);
             slider_resume_after_drag_ = true;
         } catch (...) {
             slider_resume_after_drag_ = false;
@@ -2010,7 +1990,7 @@ void VideoView::finish_progress_drag_(bool commit_seek) {
     }
     if (resume) {
         try {
-            if (player_) player_.Play();
+            if (player_window_) player_window_->SetPaused(false);
         } catch (...) {
         }
     }
@@ -2018,11 +1998,11 @@ void VideoView::finish_progress_drag_(bool commit_seek) {
 }
 
 void VideoView::update_transport_ui_() {
-    if (!player_) return;
+    if (!player_window_ || !player_window_->IsAlive()) return;
     try {
         bool playing = false;
         try {
-            playing = player_.PlaybackSession().PlaybackState() == winrt::Windows::Media::Playback::MediaPlaybackState::Playing;
+            playing = !player_window_->Paused();
         } catch (...) {
         }
         if (play_icon_) play_icon_.Glyph(playing ? L"\uE769" : L"\uE768");
@@ -2062,12 +2042,11 @@ void VideoView::update_transport_ui_() {
 }
 
 void VideoView::toggle_play_pause_() {
-    if (!player_) return;
+    if (!player_window_ || !player_window_->IsAlive()) return;
     // The play state is owned by the scrub gesture until the pointer is released.
     if (slider_dragging_) return;
     try {
-        const bool playing = player_.PlaybackSession().PlaybackState() == winrt::Windows::Media::Playback::MediaPlaybackState::Playing;
-        if (playing) player_.Pause(); else player_.Play();
+        player_window_->SetPaused(!player_window_->Paused());
     } catch (...) {
     }
     update_transport_ui_();
@@ -2077,7 +2056,7 @@ void VideoView::set_playback_rate_(double rate) {
     if (!(rate > 0.0) || rate > 8.0) return;
     playback_rate_ = rate;
     try {
-        if (player_) player_.PlaybackSession().PlaybackRate(rate);
+        if (player_window_ && player_window_->IsAlive()) player_window_->SetSpeed(rate);
     } catch (...) {
     }
     sync_speed_ui_();
@@ -2089,13 +2068,13 @@ void VideoView::set_volume_(double value) {
     value = std::max(0.0, std::min(1.0, value));
     volume_ = value;
     try {
-        if (player_) player_.Volume(value);
+        if (player_window_ && player_window_->IsAlive()) player_window_->SetVolume(value);
     } catch (...) {
     }
     if (value > 0.0 && muted_) {
         muted_ = false;
         try {
-            if (player_) player_.IsMuted(false);
+            if (player_window_ && player_window_->IsAlive()) player_window_->SetMuted(false);
         } catch (...) {
         }
     }
@@ -2106,7 +2085,7 @@ void VideoView::set_volume_(double value) {
 void VideoView::toggle_mute_() {
     muted_ = !muted_;
     try {
-        if (player_) player_.IsMuted(muted_);
+        if (player_window_ && player_window_->IsAlive()) player_window_->SetMuted(muted_);
     } catch (...) {
     }
     update_context_state_();
@@ -2117,11 +2096,7 @@ void VideoView::set_picture_mode_(int mode) {
     if (mode < 0 || mode > 2) return;
     picture_mode_ = mode;
     try {
-        if (player_element_) {
-            player_element_.Stretch(mode == 0 ? winrt::Microsoft::UI::Xaml::Media::Stretch::Uniform
-                                              : (mode == 1 ? winrt::Microsoft::UI::Xaml::Media::Stretch::UniformToFill
-                                                           : winrt::Microsoft::UI::Xaml::Media::Stretch::Fill));
-        }
+        if (player_window_ && player_window_->IsAlive()) player_window_->SetPictureMode(mode);
     } catch (...) {
     }
     sync_picture_ui_();
@@ -2143,22 +2118,29 @@ void VideoView::update_stats_text_() {
     try {
         std::ostringstream os;
         bool playing = false;
-        if (player_) {
+        if (player_window_ && player_window_->IsAlive()) {
             try {
-                playing = player_.PlaybackSession().PlaybackState() == winrt::Windows::Media::Playback::MediaPlaybackState::Playing;
+                playing = !player_window_->Paused();
             } catch (...) {
             }
         }
-        os << "状态：" << (media_failed_ ? "加载失败" : (media_ready_ ? (playing ? "播放中" : "已暂停") : "缓冲中"));
+        bool buffering = false;
+        if (player_window_ && player_window_->IsAlive()) {
+            try {
+                buffering = player_window_->PausedForCache();
+            } catch (...) {
+            }
+        }
+        os << "状态：" << (media_failed_ ? "加载失败" : (media_ready_ ? (buffering ? "缓冲中" : (playing ? "播放中" : "已暂停")) : "缓冲中"));
         std::string title = (video_.chinese_title && !video_.chinese_title->empty()) ? *video_.chinese_title : video_.title;
         if (title.empty()) title = code_;
         if (!title.empty()) os << "\n标题：" << title;
         os << "\n清晰度：" << (quality_index_ <= 0 ? "自动" : ("线路 " + std::to_string(quality_index_)));
-        if (player_) {
+        if (player_window_ && player_window_->IsAlive()) {
             uint32_t w = 0, h = 0;
             try {
-                w = player_.PlaybackSession().NaturalVideoWidth();
-                h = player_.PlaybackSession().NaturalVideoHeight();
+                w = static_cast<uint32_t>(std::max(0, player_window_->VideoWidth()));
+                h = static_cast<uint32_t>(std::max(0, player_window_->VideoHeight()));
             } catch (...) {
             }
             if (w > 0 && h > 0) os << "    " << w << "×" << h;
@@ -2622,163 +2604,31 @@ void VideoView::copy_source_link_() {
 void VideoView::take_screenshot_() {
     auto keep = weak_from_this().lock();
     if (!keep) return;
-    if (!player_stage_ || !root_ || !root_.XamlRoot()) {
+    if (!player_window_ || !player_window_->IsAlive() || !media_ready_) {
         toast_("截图失败：播放器尚未准备好。");
         return;
     }
-
-    struct ShotState {
-        winrt::Microsoft::UI::Xaml::Media::Imaging::RenderTargetBitmap rtb{nullptr};
-        uint32_t width{0};
-        uint32_t height{0};
-        std::vector<uint8_t> pixels;
-        winrt::Windows::Storage::Streams::InMemoryRandomAccessStream stream{nullptr};
-        winrt::Windows::Graphics::Imaging::BitmapEncoder encoder{nullptr};
-        std::vector<uint8_t> png;
-    };
-    auto st = std::make_shared<ShotState>();
-    using winrt::Windows::Foundation::AsyncStatus;
-    using winrt::Windows::Foundation::IAsyncAction;
-    using winrt::Windows::Foundation::IAsyncOperation;
-    using winrt::Windows::Storage::Streams::IBuffer;
-
-    auto fail = [keep](const std::string& message) {
-        ui_post([keep, message]() {
-            if (keep->alive_.load()) keep->toast_(message);
-        });
-    };
-
     try {
-        st->rtb = winrt::Microsoft::UI::Xaml::Media::Imaging::RenderTargetBitmap{};
-        auto render = st->rtb.RenderAsync(player_stage_);
-        render.Completed([keep, st, fail](IAsyncAction const&, AsyncStatus const& status) {
-            ui_post([keep, st, status, fail]() {
-                if (!keep->alive_.load()) return;
-                try {
-                    if (status != AsyncStatus::Completed) {
-                        fail("截图失败：画面渲染未完成。");
-                        return;
-                    }
-                    st->width = st->rtb.PixelWidth();
-                    st->height = st->rtb.PixelHeight();
-                    if (st->width == 0 || st->height == 0) {
-                        fail("截图失败：画面尺寸为空。");
-                        return;
-                    }
-                    auto pixels_op = st->rtb.GetPixelsAsync();
-                    pixels_op.Completed([keep, st, fail](IAsyncOperation<IBuffer> const& op, AsyncStatus const& pixel_status) {
-                        ui_post([keep, st, op, pixel_status, fail]() {
-                            if (!keep->alive_.load()) return;
-                            try {
-                                if (pixel_status != AsyncStatus::Completed) {
-                                    fail("截图失败：无法读取画面像素。");
-                                    return;
-                                }
-                                auto buffer = op.GetResults();
-                                st->pixels.resize(buffer.Length());
-                                if (!st->pixels.empty()) {
-                                    winrt::Windows::Storage::Streams::DataReader reader =
-                                        winrt::Windows::Storage::Streams::DataReader::FromBuffer(buffer);
-                                    reader.ReadBytes(st->pixels);
-                                }
-                                st->stream = winrt::Windows::Storage::Streams::InMemoryRandomAccessStream{};
-                                auto enc_op = winrt::Windows::Graphics::Imaging::BitmapEncoder::CreateAsync(
-                                    winrt::Windows::Graphics::Imaging::BitmapEncoder::PngEncoderId(), st->stream);
-                                enc_op.Completed([keep, st, fail](IAsyncOperation<winrt::Windows::Graphics::Imaging::BitmapEncoder> const& eop, AsyncStatus const& enc_status) {
-                                    ui_post([keep, st, eop, enc_status, fail]() {
-                                        if (!keep->alive_.load()) return;
-                                        try {
-                                            if (enc_status != AsyncStatus::Completed) {
-                                                fail("截图失败：无法创建图片编码器。");
-                                                return;
-                                            }
-                                            st->encoder = eop.GetResults();
-                                            st->encoder.SetPixelData(
-                                                winrt::Windows::Graphics::Imaging::BitmapPixelFormat::Bgra8,
-                                                winrt::Windows::Graphics::Imaging::BitmapAlphaMode::Premultiplied,
-                                                st->width, st->height, 96.0, 96.0, st->pixels);
-                                            auto flush = st->encoder.FlushAsync();
-                                            flush.Completed([keep, st, fail](IAsyncAction const&, AsyncStatus const& flush_status) {
-                                                ui_post([keep, st, flush_status, fail]() {
-                                                    if (!keep->alive_.load()) return;
-                                                    try {
-                                                        if (flush_status != AsyncStatus::Completed) {
-                                                            fail("截图失败：图片编码未完成。");
-                                                            return;
-                                                        }
-                                                        st->stream.Seek(0);
-                                                        const uint32_t size = static_cast<uint32_t>(st->stream.Size());
-                                                        st->png.resize(size);
-                                                        if (size == 0) {
-                                                            fail("截图失败：图片为空。");
-                                                            return;
-                                                        }
-                                                        winrt::Windows::Storage::Streams::DataReader out_reader(
-                                                            st->stream.GetInputStreamAt(0));
-                                                        auto read_op = out_reader.LoadAsync(size);
-                                                        read_op.Completed([keep, st, out_reader, size, fail](
-                                                            IAsyncOperation<uint32_t> const&, AsyncStatus const& read_status) mutable {
-                                                            ui_post([keep, st, out_reader, size, read_status, fail]() mutable {
-                                                                if (!keep->alive_.load()) return;
-                                                                try {
-                                                                    if (read_status != AsyncStatus::Completed) {
-                                                                        fail("截图失败：无法读取图片数据。");
-                                                                        return;
-                                                                    }
-                                                                    out_reader.ReadBytes(st->png);
-                                                                    const std::filesystem::path dir =
-                                                                        std::filesystem::path(wstr(host().services().data_dir())) / L"screenshots";
-                                                                    std::error_code ec;
-                                                                    std::filesystem::create_directories(dir, ec);
-                                                                    SYSTEMTIME now{};
-                                                                    GetLocalTime(&now);
-                                                                    wchar_t name[96]{};
-                                                                    std::swprintf(name, 96,
-                                                                                  L"hanime_%04u%02u%02u_%02u%02u%02u_%03u.png",
-                                                                                  now.wYear, now.wMonth, now.wDay, now.wHour,
-                                                                                  now.wMinute, now.wSecond, now.wMilliseconds);
-                                                                    const std::filesystem::path file = dir / name;
-                                                                    std::ofstream out(file, std::ios::binary);
-                                                                    out.write(reinterpret_cast<const char*>(st->png.data()),
-                                                                              static_cast<std::streamsize>(st->png.size()));
-                                                                    out.close();
-                                                                    if (!out) {
-                                                                        keep->toast_("截图保存失败。");
-                                                                        return;
-                                                                    }
-                                                                    keep->toast_("截图已保存：" + utf8(file.wstring()));
-                                                                } catch (const std::exception& e) {
-                                                                    keep->toast_(std::string("截图失败：") + e.what());
-                                                                } catch (...) {
-                                                                    keep->toast_("截图失败，请重试。");
-                                                                }
-                                                            });
-                                                        });
-                                                    } catch (const std::exception& e) {
-                                                        fail(std::string("截图失败：") + e.what());
-                                                    } catch (...) {
-                                                        fail("截图失败，请重试。");
-                                                    }
-                                                });
-                                            });
-                                        } catch (const std::exception& e) {
-                                            fail(std::string("截图失败：") + e.what());
-                                        } catch (...) {
-                                            fail("截图失败，请重试。");
-                                        }
-                                    });
-                                });
-                            } catch (const std::exception& e) {
-                                fail(std::string("截图失败：") + e.what());
-                            } catch (...) {
-                                fail("截图失败，请重试。");
-                            }
-                        });
-                    });
-                } catch (const std::exception& e) {
-                    fail(std::string("截图失败：") + e.what());
-                } catch (...) {
-                    fail("截图失败，请重试。");
+        const std::filesystem::path dir = std::filesystem::path(wstr(host().services().data_dir())) / L"screenshots";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        SYSTEMTIME now{};
+        GetLocalTime(&now);
+        wchar_t name[96]{};
+        std::swprintf(name, 96, L"hanime_%04u%02u%02u_%02u%02u%02u_%03u.png",
+                      now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, now.wMilliseconds);
+        const std::filesystem::path file = dir / name;
+        const std::string file_utf8 = utf8(file.wstring());
+        std::weak_ptr<VideoView> weak = weak_from_this();
+        // mpv decodes the frame itself, so the shot contains the video image (not the XAML overlay).
+        player_window_->Screenshot(file_utf8, [weak, file_utf8](bool ok, const std::string& err) {
+            ui_post([weak, ok, err, file_utf8]() {
+                auto self = weak.lock();
+                if (!self || !self->alive_.load()) return;
+                if (ok) {
+                    self->toast_("截图已保存：" + file_utf8);
+                } else {
+                    self->toast_("截图失败：" + (err.empty() ? std::string("请重试。") : err));
                 }
             });
         });
@@ -2788,7 +2638,6 @@ void VideoView::take_screenshot_() {
         toast_("截图失败，请重试。");
     }
 }
-
 void VideoView::show_media_loading_() {
     if (!media_overlay_) return;
     media_overlay_.Visibility(Visibility::Visible);
@@ -2970,8 +2819,8 @@ void VideoView::on_detail_loaded_(HanimeVideo v, Settings st) {
     expanded_.clear();
     setup_versions_();
     render_content_();
+    open_player_window_();
     load_comments_(true);
-    start_source_(false);
 }
 
 void VideoView::load_local_state_() {
@@ -3033,12 +2882,19 @@ void VideoView::resume_choice_(int mode) {
         pending_seek_.reset();
         if (media_ready_) seek_to_(0.0);
     }
+    // These two buttons are an explicit request to start watching, so leave the
+    // initial paused state and begin playback at the selected position.
+    try {
+        if (player_window_ && player_window_->IsAlive()) player_window_->SetPaused(false);
+    } catch (...) {
+    }
+    update_transport_ui_();
     consider_resume_prompt_();
 }
 
 void VideoView::save_progress_now_(bool force) {
     if (!remember_progress_ || !video_loaded_ || code_.empty()) return;
-    if (!media_ready_ || !player_) {
+    if (!media_ready_ || !(player_window_ && player_window_->IsAlive())) {
         if (!force) return;
     }
     double pos = current_position_();
@@ -3065,7 +2921,7 @@ void VideoView::save_progress_now_(bool force) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Versions, quality and the actual MediaPlayer
+// Versions, quality and the mpv player window
 // ---------------------------------------------------------------------------------------------
 
 void VideoView::setup_versions_() {
@@ -3143,58 +2999,166 @@ void VideoView::populate_quality_box_() {
     suppress_quality_ = false;
 }
 
-void VideoView::ensure_player_() {
-    if (player_) return;
-    player_ = MediaPlayer{};
-    player_.AutoPlay(true);
-    player_element_.SetMediaPlayer(player_);
+std::shared_ptr<EmbeddedMpvPlayer> VideoView::ensure_player_window_(const std::string& title, std::string* error) {
+    (void)title;
+    if (player_window_ && player_window_->IsAlive()) return player_window_;
+    player_window_.reset();
+
+    std::weak_ptr<VideoView> weak = weak_from_this();
+    EmbeddedMpvPlayer::Callbacks cbs;
+    cbs.on_file_loaded = [weak]() {
+        if (auto self = weak.lock()) {
+            if (self->alive_.load()) self->on_media_opened_();
+        }
+    };
+    cbs.on_end_file = [weak](int reason, int error) {
+        if (auto self = weak.lock()) {
+            if (!self->alive_.load()) return;
+            // mpv_end_file_reason: 0 EOF, 2 STOP, 3 QUIT, 4 ERROR, 5 REDIRECT.
+            if (reason == 4 || error < 0) {
+                self->on_media_failed_(error < 0 ? playback::MpvClient::ErrorString(error) : std::string("mpv end-file error"));
+            } else if (reason == 0) {
+                self->on_media_ended_();
+            }
+        }
+    };
+
+    std::string err;
+    std::shared_ptr<EmbeddedMpvPlayer> player;
     try {
-        player_.Volume(volume_);
-        player_.IsMuted(muted_);
-        player_.PlaybackSession().PlaybackRate(playback_rate_);
+        player = EmbeddedMpvPlayer::Create(std::move(cbs), &err);
+    } catch (const std::exception& e) {
+        err = e.what();
+    } catch (...) {
+        err = "无法创建内嵌播放器。";
+    }
+    if (!player) {
+        if (error) *error = err.empty() ? "无法创建内嵌播放器。" : err;
+        return nullptr;
+    }
+    try {
+        // Layer order in player_stage_: SwapChainPanel (video), click catcher, chrome and
+        // the loading/error overlay.
+        player_stage_.Children().InsertAt(0, player->Panel());
+    } catch (const std::exception& e) {
+        player->Close();
+        if (error) *error = e.what();
+        return nullptr;
+    } catch (...) {
+        player->Close();
+        if (error) *error = "无法初始化播放器界面。";
+        return nullptr;
+    }
+    media_ready_ = false;
+    media_failed_ = false;
+    media_opened_once_ = false;
+    media_duration_secs_ = 0.0;
+    pointer_in_player_ = false;
+    player_window_ = player;
+    return player;
+}
+
+void VideoView::open_player_window_() {
+    if (!video_loaded_) return;
+    if (player_window_ && player_window_->IsAlive()) return;
+
+    std::string title = (video_.chinese_title && !video_.chinese_title->empty()) ? *video_.chinese_title : video_.title;
+    if (title.empty()) title = code_;
+    if (title.empty()) title = "mpv 播放器";
+    title += " - mpv";
+
+    std::string err;
+    auto player = ensure_player_window_(title, &err);
+    if (!player) {
+        toast_("无法打开内嵌播放器：" + (err.empty() ? std::string("未知错误") : err));
+        return;
+    }
+    closed_position_ = 0.0;
+    try {
+        player->SetSpeed(playback_rate_);
+        player->SetVolume(volume_);
+        player->SetMuted(muted_);
+        player->SetPictureMode(picture_mode_);
     } catch (...) {
     }
-    std::weak_ptr<VideoView> weak = weak_from_this();
-    player_.MediaOpened([weak](MediaPlayer const&, IInspectable const&) {
-        ui_post([weak]() {
-            if (auto self = weak.lock()) {
-                if (self->alive_.load()) self->on_media_opened_();
-            }
-        });
-    });
-    player_.MediaFailed([weak](MediaPlayer const&, MediaPlayerFailedEventArgs const& args) {
-        std::string message;
+    // Opening a detail page must not start playback. New pages show the first frame paused;
+    // reloading or changing quality later keeps whatever play/pause state mpv already has.
+    player->SetPaused(true);
+    // No implicit resume: pending_seek_ is only set after the user chose 继续播放 or after
+    // a failed load (retry keeps position).
+    start_source_(false);
+    update_immersive_ui_();
+}
+
+void VideoView::on_player_window_closed_() {
+    if (player_window_) {
+        auto player = player_window_;
+        player_window_.reset();
+        winrt::Microsoft::UI::Xaml::Controls::SwapChainPanel panel{nullptr};
         try {
-            message = us(args.ErrorMessage());
+            panel = player->Panel();
         } catch (...) {
         }
-        ui_post([weak, message]() {
-            if (auto self = weak.lock()) {
-                if (self->alive_.load()) self->on_media_failed_(message);
+        try {
+            player->Close();
+        } catch (...) {
+        }
+        try {
+            if (panel && player_stage_) {
+                uint32_t index = 0;
+                if (player_stage_.Children().IndexOf(panel, index)) player_stage_.Children().RemoveAt(index);
             }
-        });
-    });
-    player_.MediaEnded([weak](MediaPlayer const&, IInspectable const&) {
-        ui_post([weak]() {
-            if (auto self = weak.lock()) {
-                if (self->alive_.load()) self->on_media_ended_();
-            }
-        });
-    });
+        } catch (...) {
+        }
+    }
+    media_ready_ = false;
+    const bool leave_mode = theater_mode_ || fullscreen_mode_ || compact_mode_ || player_in_root_;
+    theater_mode_ = false;
+    fullscreen_mode_ = false;
+    compact_mode_ = false;
+    theater_before_fullscreen_ = false;
+    fullscreen_before_compact_ = false;
+    theater_before_compact_ = false;
+    if (leave_mode) {
+        try {
+            host().set_compact_overlay(false);
+        } catch (...) {
+        }
+        try {
+            host().set_window_fullscreen(false);
+        } catch (...) {
+        }
+        try {
+            host().set_video_theater(false);
+        } catch (...) {
+        }
+    }
+    pointer_in_player_ = false;
+    slider_dragging_ = false;
+    slider_resume_after_drag_ = false;
+    slider_seek_target_.reset();
+    if (tap_timer_) {
+        try {
+            tap_timer_.Stop();
+        } catch (...) {
+        }
+        tap_timer_ = nullptr;
+    }
     try {
-        player_.PlaybackSession().PlaybackStateChanged([weak](auto const&, auto const&) {
-            ui_post([weak]() {
-                if (auto self = weak.lock()) {
-                    if (self->alive_.load()) self->update_transport_ui_();
-                }
-            });
-        });
+        if (media_overlay_) media_overlay_.Visibility(Visibility::Collapsed);
     } catch (...) {
     }
+    consider_resume_prompt_();
+    update_immersive_ui_();
 }
 
 void VideoView::start_source_(bool keep_position) {
+    if (!video_loaded_) return;
     const auto& sources = current_sources_();
+    if (!player_window_ || !player_window_->IsAlive()) {
+        media_ready_ = false;
+        return;
+    }
     if (sources.empty()) {
         media_ready_ = false;
         show_media_error_("没有可用的播放线路，请稍后重试。");
@@ -3211,44 +3175,47 @@ void VideoView::start_source_(bool keep_position) {
     }
 
     double pos = keep_position ? current_position_() : 0.0;
-    if (keep_position && pos > 0.0) pending_seek_ = pos;
+    if (pos <= 0.0 && pending_seek_) pos = *pending_seek_;
+    if (pos > 0.0) pending_seek_ = pos;
     else pending_seek_.reset();
     slider_seek_target_.reset();
 
-    try {
-        ensure_player_();
-    } catch (const std::exception& e) {
-        show_media_error_(std::string("无法启动播放器：") + e.what());
-        return;
-    }
     media_ready_ = false;
     media_failed_ = false;
     media_duration_secs_ = 0.0;
     show_media_loading_();
-    try {
-        player_.Pause();
-        player_.Source(nullptr);
-    } catch (...) {
-    }
     std::string url = source.link;
     try {
         url = host().media().proxify(source.link);
     } catch (...) {
     }
+    bool loaded = false;
     try {
-        player_.Source(MediaSource::CreateFromUri(Uri(hs(url))));
-        player_.AutoPlay(true);
-        player_.Play();
+        loaded = player_window_->Load(url, pos);
     } catch (const std::exception& e) {
         on_media_failed_(e.what());
+        return;
     } catch (...) {
-        on_media_failed_("MediaPlayer 无法创建播放源");
+        loaded = false;
+    }
+    if (!loaded) {
+        on_media_failed_("mpv 无法加载播放源");
+        return;
     }
 }
 
 void VideoView::retry_media_() {
     if (!video_loaded_) return;
     if (media_failed_ && failure_position_ > 0.0) pending_seek_ = failure_position_;
+    if (!player_window_ || !player_window_->IsAlive()) {
+        open_player_window_();
+        return;
+    }
+    // Clicking the retry action is an explicit request to play again.
+    try {
+        player_window_->SetPaused(false);
+    } catch (...) {
+    }
     start_source_(true);
 }
 
@@ -3256,20 +3223,30 @@ void VideoView::on_media_opened_() {
     media_opened_once_ = true;
     media_ready_ = true;
     media_failed_ = false;
-    try {
-        media_duration_secs_ = ticks_to_seconds(player_.PlaybackSession().NaturalDuration());
-    } catch (...) {
-        media_duration_secs_ = 0.0;
-    }
-    if (pending_seek_ && *pending_seek_ > 0.0) {
-        seek_to_(*pending_seek_);
-        pending_seek_.reset();
-    }
-    try {
-        player_.PlaybackSession().PlaybackRate(playback_rate_);
-        player_.Volume(volume_);
-        player_.IsMuted(muted_);
-    } catch (...) {
+    closed_position_ = 0.0;
+    if (player_window_ && player_window_->IsAlive()) {
+        try {
+            const double d = player_window_->Duration();
+            media_duration_secs_ = (d > 0.0 && d < 1e8) ? d : 0.0;
+        } catch (...) {
+            media_duration_secs_ = 0.0;
+        }
+        try {
+            if (pending_seek_ && *pending_seek_ > 0.0) {
+                double target = *pending_seek_;
+                if (media_duration_secs_ > 0.0 && target > media_duration_secs_) target = media_duration_secs_;
+                player_window_->Seek(target);
+            }
+            pending_seek_.reset();
+        } catch (...) {
+        }
+        try {
+            player_window_->SetSpeed(playback_rate_);
+            player_window_->SetVolume(volume_);
+            player_window_->SetMuted(muted_);
+            player_window_->SetPictureMode(picture_mode_);
+        } catch (...) {
+        }
     }
     hide_media_overlay_();
     ensure_timer_();
@@ -3299,39 +3276,41 @@ void VideoView::on_media_ended_() {
 }
 
 void VideoView::seek_to_(double seconds) {
-    if (!player_ || !media_ready_) {
+    if (!player_window_ || !player_window_->IsAlive() || !media_ready_) {
         pending_seek_ = seconds;
         return;
     }
     if (seconds < 0.0) seconds = 0.0;
     if (media_duration_secs_ > 0.0 && seconds > media_duration_secs_) seconds = media_duration_secs_;
     try {
-        player_.PlaybackSession().Position(seconds_to_ticks(seconds));
+        player_window_->Seek(seconds);
     } catch (...) {
     }
 }
 
 double VideoView::current_position_() {
-    if (!player_) return 0.0;
-    try {
-        return ticks_to_seconds(player_.PlaybackSession().Position());
-    } catch (...) {
+    if (player_window_ && player_window_->IsAlive()) {
+        try {
+            const double p = player_window_->Position();
+            if (p >= 0.0 && p < 1e8) return p;
+        } catch (...) {
+        }
         return 0.0;
     }
+    return closed_position_;
 }
 
 double VideoView::current_duration_() {
     if (media_duration_secs_ > 0.0) return media_duration_secs_;
-    if (!player_) return 0.0;
-    try {
-        double d = ticks_to_seconds(player_.PlaybackSession().NaturalDuration());
-        if (d > 0.0) media_duration_secs_ = d;
-        return media_duration_secs_;
-    } catch (...) {
-        return 0.0;
+    if (player_window_ && player_window_->IsAlive()) {
+        try {
+            const double d = player_window_->Duration();
+            if (d > 0.0 && d < 1e8) media_duration_secs_ = d;
+        } catch (...) {
+        }
     }
+    return media_duration_secs_;
 }
-
 void VideoView::on_version_changed_(int index) {
     if (suppress_version_) return;
     if (index < 0 || static_cast<size_t>(index) >= versions_.size() || index == version_index_) return;
@@ -4134,7 +4113,7 @@ void VideoView::render_content_() {
         resume_prompt_.Child(row);
     }
     player_section_.Children().Append(resume_prompt_);
-    player_section_.Children().Append(player_border_);
+    if (!player_in_root_) player_section_.Children().Append(player_border_);
     page_panel_.Children().Append(player_section_);
 
     populate_quality_box_();
@@ -5788,6 +5767,13 @@ void VideoView::submit_reply_(const std::string& key) {
 }  // namespace
 
 std::shared_ptr<View> make_video_view(const std::string& video_code) {
+    std::string backend = "mediaplayer";
+    try {
+        backend = host().services().get_settings().player_backend;
+    } catch (...) {
+        // A settings read failure must never block playback; fall back to the default.
+    }
+    if (backend != "mpv") return make_media_video_view(video_code);
     auto view = std::make_shared<VideoView>(video_code);
     view->Initialize();
     return view;

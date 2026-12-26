@@ -2010,6 +2010,7 @@ private:
     void set_status_(const std::string& message, StatusKind kind);
     int theme_index_(const std::string& theme) const;
     int quality_index_(const std::string& quality) const;
+    int player_index_(const std::string& backend) const;
     AppServices& services_() { return host().services(); }
 
     Grid root_{nullptr};
@@ -2018,6 +2019,7 @@ private:
     ComboBox theme_box_{nullptr};
     ToggleSwitch remember_switch_{nullptr};
     ComboBox quality_box_{nullptr};
+    ComboBox player_box_{nullptr};
     Button save_button_{nullptr};
     TextBlock status_text_{nullptr};
 
@@ -2175,6 +2177,10 @@ int SettingsView::quality_index_(const std::string& quality) const {
     return -1;
 }
 
+int SettingsView::player_index_(const std::string& backend) const {
+    return backend == "mpv" ? 1 : 0;
+}
+
 void SettingsView::set_status_(const std::string& message, StatusKind kind) {
     if (!status_text_) return;
     status_text_.Text(hs(message));
@@ -2244,6 +2250,14 @@ void SettingsView::build_form_() {
         quality_box_.SelectedIndex(index >= 0 ? index : 0);
     }
 
+    // --- playback backend ----------------------------------------------------------------
+    player_box_ = ComboBox{};
+    player_box_.Width(220);
+    player_box_.FontSize(14);
+    player_box_.Items().Append(winrt::box_value(hs("MediaPlayer")));
+    player_box_.Items().Append(winrt::box_value(hs("MPV")));
+    player_box_.SelectedIndex(player_index_(loaded_.player_backend));
+
     // --- appearance -----------------------------------------------------------------------
     content.Children().Append(group_heading(L"\uE790", "外观"));
     StackPanel appearance;
@@ -2266,6 +2280,10 @@ void SettingsView::build_form_() {
         L"\uE714", "默认清晰度",
         "播放时优先选择的清晰度，实际可选清晰度取决于影片提供的版本。",
         quality_box_));
+    playback.Children().Append(settings_row(
+        L"\uE714", "播放器",
+        "mpv 通常兼容性更好，但需通过画面合成渲染。",
+        player_box_));
     content.Children().Append(playback);
 
     // --- actions --------------------------------------------------------------------------
@@ -2336,7 +2354,7 @@ void SettingsView::build_form_() {
 
 void SettingsView::save_() {
     if (!alive_.load() || saving_ || !form_ready_ || !base_url_box_ || !theme_box_ ||
-        !remember_switch_ || !quality_box_)
+        !remember_switch_ || !quality_box_ || !player_box_)
         return;
 
     int theme_index = theme_box_.SelectedIndex();
@@ -2351,6 +2369,7 @@ void SettingsView::save_() {
         (q_index >= 0 && q_index < static_cast<int>(quality_values_.size()))
             ? quality_values_[static_cast<size_t>(q_index)]
             : "auto";
+    next.player_backend = player_box_.SelectedIndex() == 1 ? "mpv" : "mediaplayer";
 
     saving_ = true;
     const uint64_t seq = ++save_seq_;
@@ -2401,6 +2420,7 @@ void SettingsView::on_saved_(const Settings& saved) {
         const int index = quality_index_(saved.preferred_quality);
         if (index >= 0) quality_box_.SelectedIndex(index);
     }
+    if (player_box_) player_box_.SelectedIndex(player_index_(saved.player_backend));
     if (save_button_) {
         save_button_.IsEnabled(true);
         save_button_.Content(winrt::box_value(hs("保存设置")));
@@ -2444,6 +2464,7 @@ void SettingsView::apply_defaults_() {
         const int index = quality_index_("auto");
         quality_box_.SelectedIndex(index >= 0 ? index : 0);
     }
+    if (player_box_) player_box_.SelectedIndex(0);
     set_status_("已填入默认设置，点击「保存设置」后生效。", StatusKind::Neutral);
 }
 

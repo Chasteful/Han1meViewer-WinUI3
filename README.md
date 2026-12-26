@@ -35,7 +35,7 @@ $msbuild = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBui
 | 语言/UI | C++20 · C++/WinRT · WinUI 3（Windows App SDK 1.8，自包含未打包部署） |
 | HTTP | libcurl 8.24.0（HTTP/2、TLS、重定向、Cookie、Range 流） |
 | HTML/JSON | Lexbor（HTML5/CSS 选择器）· nlohmann/json 3.11.3 |
-| 媒体 | 回环 `127.0.0.1` 随机 token 的本地代理 + `MediaPlayerElement` / `AdaptiveMediaSource` |
+| 媒体 | libmpv（LGPL 构建，独立 mpv 播放窗口；C++ 封装的 mpv 客户端）+ 回环 `127.0.0.1` 随机 token 的本地代理 |
 | 登录 | 应用内导入 Cookies（原始 Cookie 请求头或扩展 JSON 导出）；Microsoft.Web.WebView2（网页登录与 Cloudflare 验证） |
 | 数据 | 本地 JSON 原子写入：设置、观看记录、Cookie、WebView2 数据 |
 
@@ -45,11 +45,11 @@ $msbuild = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBui
 include/hanime/        独立后端接口：Models、Error、HttpClient、Parser、Service、MediaProxy
 src/Services/          AppServices、ServiceInternals、HttpClient、SearchOptionsData.inc
 src/Parsing/           Parser.cpp（Lexbor：首页/搜索/详情/评论/播放列表/账户等）
-src/Playback/          MediaProxy.cpp（回环 Range 流、HLS 重写、URL 规范化）
-src/UI/                Ui 基础控件/主题；HomeSearch、VideoPage、LibrarySettings、AuthDialogs
+src/Playback/          MediaProxy.cpp（回环 Range 流、HLS 重写、URL 规范化）、MpvClient（libmpv C API 封装）
+src/UI/                Ui 基础控件/主题；HomeSearch、VideoPage、MpvPlayerWindow、LibrarySettings、AuthDialogs
 tests/                 离线测试：parser / service / store / media proxy
 assets/                图标、Logo、内置 search_options JSON
-third_party/           构建时还原的第三方源码与许可：lexbor-src、curl、nlohmann（不入库）
+third_party/           构建时还原的第三方源码与许可：lexbor-src、curl、nlohmann、libmpv（不入库）
 MainWindow / App       WinUI 3 窗口、XAML/IDL 入口
 scripts/               构建与测试脚本
 ```

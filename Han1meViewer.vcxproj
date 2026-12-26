@@ -104,22 +104,23 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <ConformanceMode>true</ConformanceMode>
       <SDLCheck>false</SDLCheck>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(GeneratedFilesDir);$(ProjectDir)include;$(ProjectDir)src;$(ProjectDir)src\UI;$(ProjectDir)third_party;$(ProjectDir)third_party\lexbor-src\source;$(ProjectDir)third_party\curl\include;$(ProjectDir)third_party\nlohmann;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(GeneratedFilesDir);$(ProjectDir)include;$(ProjectDir)src;$(ProjectDir)src\UI;$(ProjectDir)third_party;$(ProjectDir)third_party\lexbor-src\source;$(ProjectDir)third_party\curl\include;$(ProjectDir)third_party\nlohmann;$(ProjectDir)third_party\libmpv\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>%(AdditionalOptions) /utf-8 /bigobj /EHsc</AdditionalOptions>
       <PreprocessorDefinitions>WIN32;_WINDOWS;UNICODE;_UNICODE;NOMINMAX;WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
       <AdditionalLibraryDirectories>$(ProjectDir)build\lexbor\Release;$(ProjectDir)third_party\curl\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>lexbor_static.lib;libcurl.lib;windowscodecs.lib;shlwapi.lib;user32.lib;gdi32.lib;ole32.lib;shell32.lib;advapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>lexbor_static.lib;libcurl.lib;windowscodecs.lib;shlwapi.lib;user32.lib;gdi32.lib;ole32.lib;shell32.lib;advapi32.lib;d3d11.lib;dxgi.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>
     <PostBuildEvent>
       <Command>if not exist "$(OutDir)" mkdir "$(OutDir)"
 if not exist "$(OutDir)assets\icons" mkdir "$(OutDir)assets\icons"
 copy /Y "$(ProjectDir)third_party\curl\bin\libcurl-x64.dll" "$(OutDir)" &gt;nul
+copy /Y "$(ProjectDir)third_party\libmpv\x64\libmpv-2.dll" "$(OutDir)" &gt;nul
 copy /Y "$(ProjectDir)assets\icons\icon.ico" "$(OutDir)assets\icons\icon.ico" &gt;nul</Command>
-      <Message>Copy libcurl runtime and app icon next to executable</Message>
+      <Message>Copy libcurl and libmpv runtimes and app icon next to executable</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">

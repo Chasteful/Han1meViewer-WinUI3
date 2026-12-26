@@ -3,7 +3,7 @@
 * **系统要求**：Windows 10 2004（19041）及以上，x64。
 * **编译器与 SDK**：**Visual Studio 2022 Build Tools**（或 VS 2022），需包含 MSVC v143、Windows SDK **10.0.26100** 及 **C++ (v143) Universal Windows Platform tools**（XAML 编译器依赖）。`MSBuild.exe` 默认路径通常为 `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\MSBuild.exe`。
 * **构建工具链**：CMake（仅首次编译 Lexbor 静态库时需要）、NuGet、`curl.exe`、`tar.exe`（Windows 10 1803+ 自带）以及 MSVC `lib.exe`（用于从官方 libcurl 导出生成 x64 导入库）。
-* **第三方依赖**：Lexbor 3.0.1、libcurl 8.24.0（原版官方构建）与 nlohmann/json 3.11.3 不纳入 Git，首次构建时会自动下载、校验并还原至 `third_party\`；其余包由 NuGet 还原。
+* **第三方依赖**：Lexbor 3.0.1、libcurl 8.24.0（原版官方构建）、nlohmann/json 3.11.3 与 libmpv（LGPL 构建，mpv b7b815eabe / 2026-12-26）不纳入 Git，首次构建时会自动下载、校验并还原至 `third_party\`；其余包由 NuGet 还原。`libmpv-2.dll` 为 x64 原生库，随 `out\` 一起分发给最终用户，许可文本位于 `third_party\libmpv\licenses\`。
 
 ### 首次准备
 
@@ -44,7 +44,7 @@ $msbuild = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBui
 
 ```
 
-* **Release 产物**：位于 `out\Release\`，已包含 Windows App SDK 自包含运行文件、`libcurl-x64.dll` 与本地 VC++ 运行库 DLL，可整体复制到干净的 x64 Windows 10/11 环境运行。
+* **Release 产物**：位于 `out\Release\`，已包含 Windows App SDK 自包含运行文件、`libcurl-x64.dll`、`libmpv-2.dll` 与本地 VC++ 运行库 DLL，可整体复制到干净的 x64 Windows 10/11 环境运行。
 * **Debug 配置**：中间文件位于 `build\obj\Debug`（未预置产物），可按需使用相同命令切换配置构建。
 
 ### 测试

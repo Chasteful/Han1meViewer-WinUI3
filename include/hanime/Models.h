@@ -202,6 +202,9 @@ struct Settings {
     std::string theme = "system";  // system | light | dark
     bool remember_progress = true;
     std::string preferred_quality = "auto";  // auto | 4K | 1080P | 720P | 480P
+    // Playback backend: "mediaplayer" (native MediaPlayer, low GPU usage, default) or
+    // "mpv" (libmpv rendered into a SwapChainPanel; more compatible but GPU-heavy on 4K).
+    std::string player_backend = "mediaplayer";
     bool operator==(const Settings&) const = default;
 };
 

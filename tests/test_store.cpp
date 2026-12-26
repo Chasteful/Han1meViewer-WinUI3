@@ -116,6 +116,7 @@ void test_settings_defaults_and_persistence() {
         CHECK_EQ(defaults.theme, std::string("system"));
         CHECK_EQ(defaults.remember_progress, true);
         CHECK_EQ(defaults.preferred_quality, std::string("auto"));
+        CHECK_EQ(defaults.player_backend, std::string("mediaplayer"));
         CHECK(defaults == Settings{});
         CHECK(!svc.session().logged_in);
         CHECK(svc.get_history().empty());
@@ -132,11 +133,13 @@ void test_settings_defaults_and_persistence() {
         next.theme = "light";
         next.remember_progress = false;
         next.preferred_quality = "  720P  ";
+        next.player_backend = " mpv ";
         const Settings saved = svc.save_settings(next);
         CHECK_EQ(saved.base_url, std::string("https://hanime1.me"));
         CHECK_EQ(saved.theme, std::string("light"));
         CHECK_EQ(saved.remember_progress, false);
         CHECK_EQ(saved.preferred_quality, std::string("720P"));
+        CHECK_EQ(saved.player_backend, std::string("mpv"));
         CHECK(fs::exists(temp.path / L"settings.json"));
         CHECK(!fs::exists(temp.path / L"settings.tmp"));
 
@@ -146,15 +149,19 @@ void test_settings_defaults_and_persistence() {
         CHECK_EQ(json.at("theme").get<std::string>(), std::string("light"));
         CHECK_EQ(json.at("rememberProgress").get<bool>(), false);
         CHECK_EQ(json.at("preferredQuality").get<std::string>(), std::string("720P"));
+        CHECK_EQ(json.at("playerBackend").get<std::string>(), std::string("mpv"));
 
         // Invalid theme -> system, blank quality -> auto.
         next.theme = "neon";
         next.preferred_quality = "   ";
+        next.player_backend = "vlc";
         const Settings normalized = svc.save_settings(next);
         CHECK_EQ(normalized.theme, std::string("system"));
         CHECK_EQ(normalized.preferred_quality, std::string("auto"));
+        CHECK_EQ(normalized.player_backend, std::string("mediaplayer"));
         next.theme = "dark";
         next.preferred_quality = "4K";
+        next.player_backend = "mpv";
         svc.save_settings(next);
     }
 
@@ -165,6 +172,7 @@ void test_settings_defaults_and_persistence() {
         CHECK_EQ(loaded.theme, std::string("dark"));
         CHECK_EQ(loaded.remember_progress, false);
         CHECK_EQ(loaded.preferred_quality, std::string("4K"));
+        CHECK_EQ(loaded.player_backend, std::string("mpv"));
         CHECK_EQ(svc.base_url(), std::string("https://hanime1.me"));
     }
 }
@@ -215,6 +223,7 @@ void test_settings_tolerance_and_normalization() {
         CHECK_EQ(loaded.theme, std::string("dark"));
         CHECK_EQ(loaded.remember_progress, true);
         CHECK_EQ(loaded.preferred_quality, std::string("auto"));
+        CHECK_EQ(loaded.player_backend, std::string("mediaplayer"));
     }
     write_file(temp.path / L"settings.json",
                R"({"baseUrl":"ftp://bad","theme":"neon","rememberProgress":"yes","preferredQuality":"   "})");
@@ -226,13 +235,20 @@ void test_settings_tolerance_and_normalization() {
         CHECK_EQ(loaded.remember_progress, true);
         CHECK_EQ(loaded.preferred_quality, std::string("auto"));
     }
-    write_file(temp.path / L"settings.json", R"({"baseUrl":"  ","theme":5,"preferredQuality":7})");
+    write_file(temp.path / L"settings.json",
+               R"({"baseUrl":"  ","theme":5,"preferredQuality":7,"playerBackend":"mpv"})");
     {
         AppServices svc(find_dir_entry(temp.path));
         const Settings loaded = svc.get_settings();
         CHECK_EQ(loaded.base_url, std::string(kDefaultBaseUrl));
         CHECK_EQ(loaded.theme, std::string("system"));
         CHECK_EQ(loaded.preferred_quality, std::string("auto"));
+        CHECK_EQ(loaded.player_backend, std::string("mpv"));
+    }
+    write_file(temp.path / L"settings.json", R"({"playerBackend":7})");
+    {
+        AppServices svc(find_dir_entry(temp.path));
+        CHECK_EQ(svc.get_settings().player_backend, std::string("mediaplayer"));
     }
 }
 

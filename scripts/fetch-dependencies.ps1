@@ -2,14 +2,14 @@
 .SYNOPSIS
   Restores the pinned third-party dependencies before building Han1meViewer.
 .DESCRIPTION
-  Uses the current curl, Lexbor and nlohmann/json files when present. Otherwise
-  downloads official releases into build\dependencies, verifies their SHA-256
-  and installs into third_party, preserving any unrelated local files. No
-  administrator privileges or package manager are required.
+  Uses the current curl, Lexbor, nlohmann/json and libmpv files when present.
+  Otherwise downloads official releases into build\dependencies, verifies their
+  SHA-256 and installs into third_party, preserving any unrelated local files.
+  No administrator privileges or package manager are required.
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'lexbor', 'curl', 'json')]
+    [ValidateSet('all', 'lexbor', 'curl', 'json', 'mpv')]
     [string]$Dependency = 'all',
     # Template with exactly one {url} placeholder, e.g. 'https://gh-proxy.com/{url}'.
     # An empty string uses the official URLs directly.
@@ -333,14 +333,82 @@ function Install-Curl {
     }
 }
 
+function Install-Mpv {
+    # The LGPL build of mpv is used; it still contains H.264/AAC decoding via
+    # FFmpeg. The archive is a 7z file, unpacked with the bsdtar that ships
+    # with Windows 10 1803+ (no separate 7-Zip installation is required).
+    $release = '2026-12-26-b7b815eabe'
+    $archiveName = 'mpv-dev-lgpl-x86_64-20261226-git-b7b815eabe.7z'
+    $files = @(
+        'x64\libmpv-2.dll',
+        'include\mpv\client.h', 'include\mpv\render.h', 'include\mpv\render_gl.h', 'include\mpv\stream_cb.h',
+        'licenses\LICENSE.LGPL', 'licenses\LICENSE.GPL', 'licenses\Copyright', 'licenses\FFmpeg.COPYING.LGPLv2.1'
+    )
+    if (Test-Install 'libmpv' $release $files) { return }
+    $archive = Get-CheckedFile "https://github.com/zhongfly/mpv-winbuild/releases/download/$release/$archiveName" $archiveName '9919897592937602B174658177B70ED88B73A6A713EA44FCF805CB611222B18C'
+    $tar = Get-Command tar.exe -ErrorAction SilentlyContinue
+    if (-not $tar) { throw 'tar.exe is required to unpack the libmpv release. Windows 10 1803+ ships with it.' }
+    $stage = New-Stage 'libmpv'
+    try {
+        & $tar.Source -xf $archive -C $stage
+        if ($LASTEXITCODE -ne 0) { throw 'Could not extract libmpv.' }
+        $top = @(Get-ChildItem -LiteralPath $stage -Force | ForEach-Object { $_.Name })
+        # Do not compare a sorted list: Windows PowerShell's culture-aware sort
+        # orders 'libmpv.dll.a' differently from the ordinal ordering.
+        if ($top.Count -ne 3 -or ($top -notcontains 'include') -or ($top -notcontains 'libmpv-2.dll') -or ($top -notcontains 'libmpv.dll.a')) {
+            throw 'Unexpected libmpv archive layout.'
+        }
+        if (@(Get-ChildItem -LiteralPath $stage -Recurse -Force | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }).Count -gt 0) {
+            throw 'Unexpected link in libmpv staging.'
+        }
+        # Pin the individual payload files as well as the archive itself.
+        $expected = @{
+            'libmpv-2.dll'          = 'ABCD1FDBA5C1E58F076C9740A3FB1F907344215A6DB7583AD45342253CA298EE'
+            'include\mpv\client.h'  = 'BA4E134B75AD48CCDA90C56292B04A5222B815795682BFB946300AB6EDBBB12A'
+            'include\mpv\render.h'  = '56952833D52FD6E8AC699C06B34AE87A219E4F80E592CAFBD18422734CCBD51E'
+            'include\mpv\render_gl.h' = '48662C0ED9872A14DD9E1684105C97F69F94A0414709C254C5D372ADC41D2E69'
+            'include\mpv\stream_cb.h' = '188E58B6D14383E15A5DFFDC4ECEBBDFBF2E412B9C099FF21B571F747A8CE32D'
+        }
+        foreach ($relative in $expected.Keys) {
+            $file = Join-Path $stage $relative
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Sha256 $file) -ne $expected[$relative]) {
+                throw "libmpv archive contents do not match the pinned release ($relative)."
+            }
+        }
+        $x64 = Join-Path $stage 'x64'
+        New-Item -ItemType Directory -Path $x64 -Force | Out-Null
+        Move-Item -LiteralPath (Join-Path $stage 'libmpv-2.dll') -Destination (Join-Path $x64 'libmpv-2.dll')
+        # The MinGW import library is unused; this project links against the DLL.
+        Remove-Item -LiteralPath (Join-Path $stage 'libmpv.dll.a') -Force
+        $licenses = Join-Path $stage 'licenses'
+        New-Item -ItemType Directory -Path $licenses -Force | Out-Null
+        # License texts are pinned to the same source snapshot/build inputs.
+        $rawMpv = 'https://raw.githubusercontent.com/mpv-player/mpv/b7b815eabe/'
+        $licenseFiles = @(
+            @('LICENSE.LGPL', ($rawMpv + 'LICENSE.LGPL'), '72B672113D642CBB8EF5DCC76938DB801983C56E50B1400AB930F1A64D6DC8D9'),
+            @('LICENSE.GPL', ($rawMpv + 'LICENSE.GPL'), 'EDAEF632CBB643E4E7A221717A6C441A4C1A7C918E6E4D56DEBC3D8739B233F6'),
+            @('Copyright', ($rawMpv + 'Copyright'), 'BFE9EE4CCEABCB8ECBFADF208D04156F73D801E6A57369A5606BB8341E204A23'),
+            @('FFmpeg.COPYING.LGPLv2.1', 'https://raw.githubusercontent.com/FFmpeg/FFmpeg/master/COPYING.LGPLv2.1', '246041B6ECF9BC32D718A62C57877C78B5EB397B6467E74ED7AE2626AB189C30')
+        )
+        foreach ($entry in $licenseFiles) {
+            $downloaded = Get-CheckedFile $entry[1] ("mpv-" + $entry[0]) $entry[2]
+            Copy-Item -LiteralPath $downloaded -Destination (Join-Path $licenses $entry[0])
+        }
+        Invoke-StagedInstall (Join-Path $thirdParty 'libmpv') $stage { } $release
+        Write-Host 'Restored libmpv (LGPL, 2026-12-26)'
+    } finally { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 function Invoke-DependencyRestore {
     if (-not (Test-Path -LiteralPath $cache -PathType Container)) { New-Item -ItemType Directory -Path $cache -Force | Out-Null }
     if ($Dependency -eq 'curl') { Install-Curl; return }
     if ($Dependency -eq 'lexbor') { Install-Lexbor; return }
     if ($Dependency -eq 'json') { Install-Nlohmann; return }
+    if ($Dependency -eq 'mpv') { Install-Mpv; return }
     Install-Curl
     Install-Lexbor
     Install-Nlohmann
+    Install-Mpv
 }
 
 $rootBytes = [Text.Encoding]::UTF8.GetBytes($repoRoot.TrimEnd('\').ToLowerInvariant())

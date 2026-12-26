@@ -197,6 +197,11 @@ Settings load_settings_file(const std::string& path) {
             const std::string trimmed = svc::trim_utf8(*quality);
             settings.preferred_quality = trimmed.empty() ? "auto" : trimmed;
         }
+        if (const auto backend = json_string(root, "playerBackend")) {
+            // Only "mpv" opts into the libmpv renderer; unknown/missing values stay on the
+            // native MediaPlayer default.
+            settings.player_backend = svc::trim_utf8(*backend) == "mpv" ? "mpv" : "mediaplayer";
+        }
     } catch (...) {
         return Settings{};
     }
@@ -209,6 +214,7 @@ std::string settings_to_json(const Settings& settings) {
         {"theme", settings.theme},
         {"rememberProgress", settings.remember_progress},
         {"preferredQuality", settings.preferred_quality},
+        {"playerBackend", settings.player_backend},
     };
     return root.dump(2);
 }
@@ -690,6 +696,7 @@ Settings AppServices::save_settings(const Settings& next) {
     const std::string quality = svc::trim_utf8(next.preferred_quality);
     saved.preferred_quality = quality.empty() ? "auto" : quality;
     saved.remember_progress = next.remember_progress;
+    saved.player_backend = svc::trim_utf8(next.player_backend) == "mpv" ? "mpv" : "mediaplayer";
 
     const std::string previous_base = d.base_url;
     // Persist first: a failed write leaves the in-memory state untouched.
