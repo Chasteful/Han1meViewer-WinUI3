@@ -1,0 +1,23 @@
+.agent/
+build/
+out/
+tools/
+.winapp/
+.vs/
+.dsh/
+third_party/
+vcpkg_installed/
+vcpkg_packages/
+vcpkg_buildtrees/
+vcpkg_downloads/
+*.user
+*.suo
+*.pfx
+*.cer
+.winapp-tools/
+Testing/
+*.log
+*.pdb
+/Generated Files/
+/obj/
+/xgc/

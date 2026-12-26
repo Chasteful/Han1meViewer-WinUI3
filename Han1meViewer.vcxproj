@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Label="NuGet">
+    <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
+    <NuGetTargetMoniker>native,Version=v0.0</NuGetTargetMoniker>
+    <NuGetTargetPlatformIdentifier>Windows</NuGetTargetPlatformIdentifier>
+    <NuGetTargetPlatformVersion>$(WindowsTargetPlatformVersion)</NuGetTargetPlatformVersion>
+  </PropertyGroup>
+  <PropertyGroup Label="Globals">
+    <CppWinRTOptimized>true</CppWinRTOptimized>
+    <CppWinRTRootNamespaceAutoMerge>true</CppWinRTRootNamespaceAutoMerge>
+    <MinimalCoreWin>true</MinimalCoreWin>
+    <ProjectGuid>{D7A0F57A-0C4C-4D61-A44B-2CF26A0D07A5}</ProjectGuid>
+    <ProjectName>Han1meViewer</ProjectName>
+    <RootNamespace>Han1meViewer</RootNamespace>
+    <TargetName>Han1meViewer</TargetName>
+    <DefaultLanguage>zh-CN</DefaultLanguage>
+    <MinimumVisualStudioVersion>16.0</MinimumVisualStudioVersion>
+    <AppContainerApplication>false</AppContainerApplication>
+    <ApplicationType>Windows Store</ApplicationType>
+    <ApplicationTypeRevision>10.0</ApplicationTypeRevision>
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+    <WindowsTargetPlatformMinVersion>10.0.19041.0</WindowsTargetPlatformMinVersion>
+    <TargetPlatformVersion>10.0.26100.0</TargetPlatformVersion>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <UseWinUI>true</UseWinUI>
+    <RuntimeIdentifiers>win10-x64;win-x64</RuntimeIdentifiers>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <AppxPackage>false</AppxPackage>
+    <WindowsPackageType>None</WindowsPackageType>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Reference only the Windows App SDK components this app uses. The 1.8 metapackage
+         also pulls in AI/ML (onnxruntime + DirectML, ~40 MB), Widgets and DWrite payloads
+         that are never loaded here. WinUI transitively brings Base, Foundation,
+         InteractiveExperiences and WebView2. Do not add Microsoft.WindowsAppSDK.Runtime:
+         for self-contained builds it switches payload collection to the full runtime MSIX. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260224000" />
+    <PackageReference Include="Microsoft.Windows.CppWinRT" Version="2.0.250303.1" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3179.45" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.4654" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <PlatformToolset Condition="'$(VisualStudioVersion)' == '17.0'">v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <DesktopCompatible>true</DesktopCompatible>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)'=='Debug'" Label="Configuration">
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <LinkIncremental>true</LinkIncremental>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)'=='Release'" Label="Configuration">
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+    <LinkIncremental>false</LinkIncremental>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup>
+    <!-- The Store app-type defaults reset TargetPlatformVersion to 7.0; restore the real SDK here. -->
+    <TargetPlatformVersion>10.0.26100.0</TargetPlatformVersion>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <OutDir>$(ProjectDir)out\$(Configuration)\</OutDir>
+    <IntDir>$(ProjectDir)build\obj\$(Configuration)\</IntDir>
+    <TargetExt>.exe</TargetExt>
+    <!-- Keep the Visual Studio C++ XAML build pipeline hooks, but use the Windows App SDK
+         XAML compiler (WinUI runtime) rather than the inbox UWP compiler. -->
+    <UseUwp>false</UseUwp>
+    <UseUwpTools>false</UseUwpTools>
+    <DefaultXamlRuntime>WinUI</DefaultXamlRuntime>
+    <ApplicationIcon>$(ProjectDir)assets\icons\icon.ico</ApplicationIcon>
+  </PropertyGroup>
+  <PropertyGroup>
+    <!-- The dependency script restores only missing/outdated pinned releases.
+         The optional DependenciesMirror property accepts an {url} template. -->
+    <DependenciesScript>$(ProjectDir)scripts\fetch-dependencies.ps1</DependenciesScript>
+    <DependenciesMirror Condition="'$(DependenciesMirror)'==''">https://gh-proxy.com/{url}</DependenciesMirror>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(DependenciesMirror)'!=''">
+    <DependenciesScriptArguments>-Mirror "$(DependenciesMirror)"</DependenciesScriptArguments>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <WarningLevel>Level2</WarningLevel>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <ConformanceMode>true</ConformanceMode>
+      <SDLCheck>false</SDLCheck>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(GeneratedFilesDir);$(ProjectDir)include;$(ProjectDir)src;$(ProjectDir)src\UI;$(ProjectDir)third_party;$(ProjectDir)third_party\lexbor-src\source;$(ProjectDir)third_party\curl\include;$(ProjectDir)third_party\nlohmann;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>%(AdditionalOptions) /utf-8 /bigobj /EHsc</AdditionalOptions>
+      <PreprocessorDefinitions>WIN32;_WINDOWS;UNICODE;_UNICODE;NOMINMAX;WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <AdditionalLibraryDirectories>$(ProjectDir)build\lexbor\Release;$(ProjectDir)third_party\curl\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>lexbor_static.lib;libcurl.lib;windowscodecs.lib;shlwapi.lib;user32.lib;gdi32.lib;ole32.lib;shell32.lib;advapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+    <PostBuildEvent>
+      <Command>if not exist "$(OutDir)" mkdir "$(OutDir)"
+if not exist "$(OutDir)assets\icons" mkdir "$(OutDir)assets\icons"
+copy /Y "$(ProjectDir)third_party\curl\bin\libcurl-x64.dll" "$(OutDir)" &gt;nul
+copy /Y "$(ProjectDir)assets\icons\icon.ico" "$(OutDir)assets\icons\icon.ico" &gt;nul</Command>
+      <Message>Copy libcurl runtime and app icon next to executable</Message>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+      <!-- Keep symbols for crash analysis, but outside the runnable out\Release folder. -->
+      <ProgramDatabaseFile>$(IntDir)Han1meViewer.pdb</ProgramDatabaseFile>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <Manifest Include="app.manifest" />
+    <ResourceCompile Include="app.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="pch.h" />
+    <ClInclude Include="App.xaml.h"><DependentUpon>App.xaml</DependentUpon></ClInclude>
+    <ClInclude Include="MainWindow.xaml.h"><DependentUpon>MainWindow.xaml</DependentUpon></ClInclude>
+    <ClInclude Include="AuthDialogs.h" />
+    <ClInclude Include="include\**\*.h" />
+    <ClInclude Include="src\**\*.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ApplicationDefinition Include="App.xaml" />
+    <Page Include="MainWindow.xaml" />
+  </ItemGroup>
+  <ItemGroup>
+    <Midl Include="MainWindow.idl" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="$(GeneratedFilesDir)module.g.cpp" />
+    <ClCompile Include="pch.cpp" />
+    <ClCompile Include="App.xaml.cpp"><DependentUpon>App.xaml</DependentUpon></ClCompile>
+    <ClCompile Include="MainWindow.xaml.cpp"><DependentUpon>MainWindow.xaml</DependentUpon></ClCompile>
+    <ClCompile Include="src\**\*.cpp" />
+  </ItemGroup>
+  <!-- The Windows App SDK ships UI resources for ~90 cultures (~33 MB of .mui files).
+       Keep the languages the app actually offers; other cultures fall back to en-us. -->
+  <Target Name="TrimWindowsAppSDKLocalizedResources" BeforeTargets="AddMicrosoftWindowsAppSDKPayloadFilesFromComponents">
+    <ItemGroup>
+      <_WindowsAppSDKAllMui Include="%(WindowsAppSdkComponentPackages.Identity)runtimes-framework\win-x64\native\**\*.mui" />
+      <_WindowsAppSDKKeptMui Include="@(_WindowsAppSDKAllMui)"
+          Condition="'%(RecursiveDir)' == 'zh-CN\' or '%(RecursiveDir)' == 'zh-TW\' or '%(RecursiveDir)' == 'en-us\'" />
+      <MicrosoftWindowsAppSDKFilesExcluded Include="@(_WindowsAppSDKAllMui)" Exclude="@(_WindowsAppSDKKeptMui)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="RestoreThirdPartyDependencies" BeforeTargets="PrepareForBuild;_PrepareForBuild;ClCompile">
+    <Exec Condition="'$(DesignTimeBuild)' != 'true' and '$(BuildingProject)' == 'true'"
+          Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(DependenciesScript)&quot; $(DependenciesScriptArguments)"
+          WorkingDirectory="$(ProjectDir)" />
+  </Target>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>
