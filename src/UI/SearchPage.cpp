@@ -1230,7 +1230,7 @@ private:
 
         // Search toolbar. Reading left to right this mirrors the website's filter row:
         // current genre title, advanced filters, sort, release date, duration, the search
-        // field (with the magnifier inside it) and the artist-search switch at the far right.
+        // field (with the magnifier on its left) and the artist-search switch at the far right.
         Grid bar;
         bar.HorizontalAlignment(HorizontalAlignment::Stretch);
         bar.ColumnSpacing(8);
@@ -1308,7 +1308,7 @@ private:
         keyword.PlaceholderText(hs("搜索"));
         keyword.FontSize(14.5);
         keyword.Height(40);
-        keyword.Padding(Thickness{12, 8, 38, 8});
+        keyword.Padding(Thickness{38, 8, 38, 8});
         keyword.CornerRadius(CornerRadius{6, 6, 6, 6});
         keyword.VerticalAlignment(VerticalAlignment::Center);
         keyword.Text(hs(initial_query_));
@@ -1323,19 +1323,24 @@ private:
         });
 
         Grid search_host;
-        search_host.HorizontalAlignment(HorizontalAlignment::Stretch);
-        search_host.MaxWidth(360.0);
+        // Left aligned so the field sits right after the last category button with the same
+        // 8px gap as the buttons have between them.
+        search_host.HorizontalAlignment(HorizontalAlignment::Left);
+        search_host.Width(360.0);
         search_host.VerticalAlignment(VerticalAlignment::Center);
         search_host.Children().Append(keyword);
-        FontIcon search_icon;
-        search_icon.Glyph(glyph(0xE721));
-        search_icon.FontSize(16);
-        search_icon.Foreground(brush(palette().text_muted));
-        search_icon.HorizontalAlignment(HorizontalAlignment::Right);
-        search_icon.VerticalAlignment(VerticalAlignment::Center);
-        search_icon.Margin(Thickness{0, 0, 12, 0});
-        search_icon.IsHitTestVisible(false);
-        search_host.Children().Append(search_icon);
+        Button search_button = icon_button(L"\uE721", L"搜索");
+        search_button.Width(38);
+        search_button.Height(40);
+        search_button.CornerRadius(CornerRadius{6, 0, 0, 6});
+        search_button.HorizontalAlignment(HorizontalAlignment::Left);
+        search_button.VerticalAlignment(VerticalAlignment::Center);
+        on_click(search_button, [this]() {
+            rebuild_active_chips();
+            update_filter_toggle();
+            start_search(1, true);
+        });
+        search_host.Children().Append(search_button);
         Grid::SetColumn(search_host, 5);
         bar.Children().Append(search_host);
 

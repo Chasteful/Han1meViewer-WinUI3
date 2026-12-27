@@ -89,6 +89,17 @@ const OptionItem* option_at(const std::vector<OptionItem>& choices, int index) {
     return &choices[static_cast<size_t>(index)];
 }
 
+// The website's artist search exposes its own four sort options (the video sort list does not
+// apply here). Values are the site's exact search keys; the default is video count.
+std::vector<OptionItem> make_artist_sort_choices() {
+    return {
+        OptionItem{"字母順序", "字母順序"},
+        OptionItem{"影片數量", "影片數量"},
+        OptionItem{"加入日期", "加入日期"},
+        OptionItem{"更新日期", "更新日期"},
+    };
+}
+
 // Same compact category button used by the video search toolbar: a caption plus a chevron,
 // opening a MenuFlyout with the available choices.
 Button make_category_button(const std::string& label, TextBlock* label_out = nullptr,
@@ -179,28 +190,20 @@ struct ArtistSearchState {
     ComboBox page_box{nullptr};
     TextBlock page_label{nullptr};
 
-    // Top-level filter controls. The artist result itself is driven by the keyword box, but
-    // the page keeps the same filter row as the website's search header.
+    // Top-level filter controls. Artist search only offers the genre and artist-specific sort
+    // choices (the website hides its tag/date filters and its broken duration filter here).
     SearchOptions options;
     bool options_loaded = false;
     bool options_loading = false;
     std::vector<OptionItem> genre_choices;
     std::vector<OptionItem> sort_choices;
-    std::vector<OptionItem> date_choices;
-    std::vector<OptionItem> duration_choices;
     int genre_index = 0;
-    int sort_index = 0;
-    int date_index = 0;
-    int duration_index = 0;
+    int sort_index = 1;
     Button genre_button{nullptr};
     TextBlock genre_label{nullptr};
     Button sort_button{nullptr};
-    Button date_button{nullptr};
-    Button duration_button{nullptr};
     std::vector<ToggleMenuFlyoutItem> genre_menu_items;
     std::vector<ToggleMenuFlyoutItem> sort_menu_items;
-    std::vector<ToggleMenuFlyoutItem> date_menu_items;
-    std::vector<ToggleMenuFlyoutItem> duration_menu_items;
 
     // Results.
     std::vector<ArtistSearchItem> items;
@@ -223,7 +226,7 @@ double current_root_width(const ArtistSearchState& st) {
 
 // Square cover + creator name + "N 部影片" caption. Each grid cell is one transparent card;
 // hover/pressed feedback is painted behind the content so the web-like layout stays intact.
-Button make_artist_card(const ArtistSearchItem& item, double card_width) {
+Button make_artist_card(const ArtistSearchItem& item, double card_width, const std::string& genre) {
     const double side = std::max(80.0, card_width - 12.0);
 
     StackPanel body;
@@ -287,7 +290,7 @@ Button make_artist_card(const ArtistSearchItem& item, double card_width) {
     res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(0x000000, 0.0));
 
     const std::string query = item.query.empty() ? item.name : item.query;
-    on_click(card, [query]() { host().open_search_filtered(query, "", ""); });
+    on_click(card, [query, genre]() { host().open_search_filtered(query, genre, ""); });
     return card;
 }
 
@@ -334,8 +337,6 @@ private:
         };
         sync(st->genre_menu_items, st->genre_index);
         sync(st->sort_menu_items, st->sort_index);
-        sync(st->date_menu_items, st->date_index);
-        sync(st->duration_menu_items, st->duration_index);
         if (st->genre_label) {
             const OptionItem* genre = option_at(st->genre_choices, st->genre_index);
             st->genre_label.Text(hs(genre ? genre->label : "全部类型"));
@@ -370,27 +371,16 @@ private:
         };
         bind(st->genre_button, st->genre_choices, st->genre_index, st->genre_menu_items);
         bind(st->sort_button, st->sort_choices, st->sort_index, st->sort_menu_items);
-        bind(st->date_button, st->date_choices, st->date_index, st->date_menu_items);
-        bind(st->duration_button, st->duration_choices, st->duration_index,
-             st->duration_menu_items);
     }
 
     void apply_options() {
         auto st = state_;
         st->genre_choices = st->options.genres;
-        for (const auto& av : st->options.av_genres) {
-            const bool exists = std::any_of(
-                st->genre_choices.begin(), st->genre_choices.end(),
-                [&av](const OptionItem& o) { return o.label == av.label && o.value == av.value; });
-            if (!exists) st->genre_choices.push_back(av);
-        }
         if (st->genre_choices.empty()) st->genre_choices.push_back(OptionItem{"全部类型", ""});
-        st->sort_choices = st->options.sort;
-        if (st->sort_choices.empty()) st->sort_choices.push_back(OptionItem{"最新上市", "最新上市"});
-        st->date_choices = st->options.dates;
-        if (st->date_choices.empty()) st->date_choices.push_back(OptionItem{"全部", ""});
-        st->duration_choices = st->options.durations;
-        if (st->duration_choices.empty()) st->duration_choices.push_back(OptionItem{"全部", ""});
+        st->sort_choices = make_artist_sort_choices();
+        if (st->sort_index < 0 || st->sort_index >= static_cast<int>(st->sort_choices.size())) {
+            st->sort_index = 1;
+        }
         bind_choice_menus();
         refresh_choice_controls();
     }
@@ -447,7 +437,11 @@ private:
             grid.RowDefinitions().Append(rd);
         }
         for (size_t i = 0; i < st.items.size(); ++i) {
-            Button card = make_artist_card(st.items[i], card_width);
+            std::string genre;
+            if (const OptionItem* g = option_at(st.genre_choices, st.genre_index)) {
+                genre = g->value;
+            }
+            Button card = make_artist_card(st.items[i], card_width, genre);
             Grid::SetColumn(card, static_cast<int>(i % static_cast<size_t>(columns)));
             Grid::SetRow(card, static_cast<int>(i / static_cast<size_t>(columns)));
             grid.Children().Append(card);
@@ -547,6 +541,10 @@ private:
 
         const uint32_t requested = std::max<uint32_t>(1, target_page);
         const std::string query = trim_copy(us(st->keyword_box.Text()));
+        std::string genre;
+        if (const OptionItem* g = option_at(st->genre_choices, st->genre_index)) genre = g->value;
+        std::string sort;
+        if (const OptionItem* s = option_at(st->sort_choices, st->sort_index)) sort = s->value;
         const uint64_t gen = ++guard->gen;
         st->loading = true;
         st->page = requested;
@@ -559,12 +557,12 @@ private:
         }
         AppServices* services = &host().services();
         std::weak_ptr<ArtistSearchState> weak = st;
-        std::thread([this, guard, weak, gen, services, query, requested]() mutable {
+        std::thread([this, guard, weak, gen, services, query, genre, sort, requested]() mutable {
             bool ok = true;
             ArtistSearchResult result;
             std::string error;
             try {
-                result = services->search_artists(query, requested);
+                result = services->search_artists(query, requested, genre, sort);
             } catch (const AppError& e) {
                 ok = false;
                 error = e.what();
@@ -601,16 +599,15 @@ private:
         page.Padding(Thickness{kPagePadX, kPagePadTop, kPagePadX, kPagePadBottom});
         page.Spacing(18);
 
-        // Search toolbar. Mirrors the website's top filter row: current genre caption,
-        // tag, sort, release date, duration, search field with an inline magnifier and the
-        // switch back to the video search page at the far right.
+        // Search toolbar. Artist search only shows the genre caption, its own sort menu, the
+        // search field (with the magnifier on the left) and the switch back to video search.
         Grid bar;
         bar.HorizontalAlignment(HorizontalAlignment::Stretch);
         bar.ColumnSpacing(8);
-        for (int i = 0; i < 7; ++i) bar.ColumnDefinitions().Append(ColumnDefinition());
-        for (int i = 0; i < 5; ++i) bar.ColumnDefinitions().GetAt(i).Width(auto_length());
-        bar.ColumnDefinitions().GetAt(5).Width(star_length());
-        bar.ColumnDefinitions().GetAt(6).Width(auto_length());
+        for (int i = 0; i < 4; ++i) bar.ColumnDefinitions().Append(ColumnDefinition());
+        for (int i = 0; i < 2; ++i) bar.ColumnDefinitions().GetAt(i).Width(auto_length());
+        bar.ColumnDefinitions().GetAt(2).Width(star_length());
+        bar.ColumnDefinitions().GetAt(3).Width(auto_length());
 
         Button genre_button;
         genre_button.Height(40);
@@ -650,33 +647,15 @@ private:
         genre_button.Content(genre_content);
         bar.Children().Append(genre_button);
 
-        Button filter_toggle = make_category_button("标签");
-        on_click(filter_toggle, [this]() {
-            // The tag filter lives in the video-search panel; jump there with the keyword.
-            const std::string keyword_text = trim_copy(us(state_->keyword_box.Text()));
-            if (keyword_text.empty()) host().navigate(Route::Search, "");
-            else host().open_search(keyword_text);
-        });
-        Grid::SetColumn(filter_toggle, 1);
-        bar.Children().Append(filter_toggle);
-
         Button sort_button = make_category_button("排序方式");
-        Grid::SetColumn(sort_button, 2);
+        Grid::SetColumn(sort_button, 1);
         bar.Children().Append(sort_button);
-
-        Button date_button = make_category_button("发布日期");
-        Grid::SetColumn(date_button, 3);
-        bar.Children().Append(date_button);
-
-        Button duration_button = make_category_button("时长");
-        Grid::SetColumn(duration_button, 4);
-        bar.Children().Append(duration_button);
 
         TextBox keyword;
         keyword.PlaceholderText(hs("搜索"));
         keyword.FontSize(14.5);
         keyword.Height(40);
-        keyword.Padding(Thickness{12, 8, 38, 8});
+        keyword.Padding(Thickness{38, 8, 38, 8});
         keyword.CornerRadius(CornerRadius{6, 6, 6, 6});
         keyword.VerticalAlignment(VerticalAlignment::Center);
         keyword.Text(hs(initial_query_));
@@ -689,20 +668,21 @@ private:
         });
 
         Grid search_host;
-        search_host.HorizontalAlignment(HorizontalAlignment::Stretch);
-        search_host.MaxWidth(360.0);
+        // Left aligned so the field sits right after the last category button with the same
+        // 8px gap as the buttons have between them.
+        search_host.HorizontalAlignment(HorizontalAlignment::Left);
+        search_host.Width(360.0);
         search_host.VerticalAlignment(VerticalAlignment::Center);
         search_host.Children().Append(keyword);
-        FontIcon search_icon;
-        search_icon.Glyph(glyph(0xE721));
-        search_icon.FontSize(16);
-        search_icon.Foreground(brush(palette().text_muted));
-        search_icon.HorizontalAlignment(HorizontalAlignment::Right);
-        search_icon.VerticalAlignment(VerticalAlignment::Center);
-        search_icon.Margin(Thickness{0, 0, 12, 0});
-        search_icon.IsHitTestVisible(false);
-        search_host.Children().Append(search_icon);
-        Grid::SetColumn(search_host, 5);
+        Button search_button = icon_button(L"\uE721", L"搜索");
+        search_button.Width(38);
+        search_button.Height(40);
+        search_button.CornerRadius(CornerRadius{6, 0, 0, 6});
+        search_button.HorizontalAlignment(HorizontalAlignment::Left);
+        search_button.VerticalAlignment(VerticalAlignment::Center);
+        on_click(search_button, [this]() { start_search(1, true); });
+        search_host.Children().Append(search_button);
+        Grid::SetColumn(search_host, 2);
         bar.Children().Append(search_host);
 
         Button to_videos = ghost_button("搜索作品", 13.5);
@@ -735,14 +715,12 @@ private:
                 host().open_search(keyword_text);
             }
         });
-        Grid::SetColumn(to_videos, 6);
+        Grid::SetColumn(to_videos, 3);
         bar.Children().Append(to_videos);
         page.Children().Append(bar);
         st->genre_button = genre_button;
         st->genre_label = genre_label;
         st->sort_button = sort_button;
-        st->date_button = date_button;
-        st->duration_button = duration_button;
 
         StackPanel results_content;
         page.Children().Append(results_content);

@@ -52,8 +52,11 @@ public:
     HomePage get_home();
     SearchResult search(const SearchParams& params);
     // Creator search backed by `/search?query=<query>&type=artist`. `query` may be empty to list
-    // every artist; each page holds up to 42 cards on the live site.
-    ArtistSearchResult search_artists(const std::string& query = {}, uint32_t page = 1);
+    // every artist; each page holds up to 42 cards on the live site. `genre` and `sort` use the
+    // site's own artist filter values and are omitted when empty.
+    ArtistSearchResult search_artists(const std::string& query = {}, uint32_t page = 1,
+                                      const std::string& genre = {},
+                                      const std::string& sort = {});
     HanimeVideo get_video(const std::string& video_code);
     UserPage get_user(const std::string& user_id, uint32_t page = 1);
     SearchOptions get_search_options();
