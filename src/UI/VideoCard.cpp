@@ -62,6 +62,23 @@ void apply_text_shadow(const Grid& host_element, const TextBlock& mask_source) {
     }
 }
 
+LinearGradientBrush series_title_gradient() {
+    LinearGradientBrush gradient;
+    gradient.StartPoint(winrt::Windows::Foundation::Point{0.5, 1.0});
+    gradient.EndPoint(winrt::Windows::Foundation::Point{0.5, 0.0});
+    auto add_stop = [&gradient](double offset, const winrt::Windows::UI::Color& c) {
+        GradientStop stop;
+        stop.Color(c);
+        stop.Offset(offset);
+        gradient.GradientStops().Append(stop);
+    };
+    // linear-gradient(0deg, rgba(45,45,45,.95) 0, rgba(45,45,45,.4) 70%, transparent)
+    add_stop(0.0, color(0x2D2D2D, 0.95));
+    add_stop(0.70, color(0x2D2D2D, 0.40));
+    add_stop(1.0, color(0x2D2D2D, 0.0));
+    return gradient;
+}
+
 }  // namespace
 
 Border video_playing_overlay(double corner_radius) {
@@ -191,17 +208,21 @@ VideoCoverParts build_video_cover(const HanimeInfo& item, double cover_width, do
     return VideoCoverParts{cover_host, cover};
 }
 
-VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge,
-                                double card_width, bool fluid) {
-    const double inner_width = std::max(80.0, card_width - 14.0);
+VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge,double card_width, bool fluid) {
     const bool simplified = is_simplified_video_card(item);
-    const double cover_ratio = simplified ? 4.0 / 3.0 : 0.5625;
+    const double inner_width = simplified
+    ? card_width * 1.3
+    : std::max(80.0, card_width - 14.0);
+
+    const double cover_ratio = simplified ? 1.5 : 0.5625;
     const double cover_height =
-        std::max(96.0, std::min(simplified ? 360.0 : 184.0, std::round(inner_width * cover_ratio)));
+        std::max(96.0, std::min(simplified ? 240 : 184.0, std::round(inner_width * cover_ratio)));
 
     StackPanel body;
-    body.Spacing(6.0);
-    body.Padding(Thickness{7, 7, 7, 9});
+    body.Spacing(simplified ? 0.0 : 6.0);
+    body.Padding(simplified
+    ? Thickness{0, 0, 0, 0}
+    : Thickness{7, 7, 7, 9});
 
     VideoCoverParts cover_parts =
         build_video_cover(item, inner_width, cover_height, 5.5, fluid,
@@ -210,17 +231,34 @@ VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge
 
     TextBlock title;
     title.Text(hs(item.title.empty() ? std::string("未命名作品") : item.title));
-    title.FontSize(13.0);
-    title.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
-    title.Foreground(brush(palette().text));
     title.TextWrapping(TextWrapping::Wrap);
     title.MaxLines(2);
     title.TextTrimming(TextTrimming::CharacterEllipsis);
-    title.LineHeight(18.5);
-    title.Height(37.0);
-    body.Children().Append(title);
+    if (simplified) {
+        // Series cover: the poster is the whole card, with the title overlaid along its bottom
+        // edge on a transparent-to-dark gradient like the site's .home-rows-videos-title.
+        title.FontSize(12.0);
+        title.FontWeight(winrt::Windows::UI::Text::FontWeights::Normal());
+        title.Foreground(brush(0xFFFFFF));
+        title.LineHeight(16.0);
 
-    if (!simplified) {
+        Border title_backdrop;
+        title_backdrop.Background(series_title_gradient());
+        title_backdrop.Padding(Thickness{4, 2, 4, 2});
+        title_backdrop.CornerRadius(CornerRadius{0, 0, 3, 3});
+        title_backdrop.HorizontalAlignment(HorizontalAlignment::Stretch);
+        title_backdrop.VerticalAlignment(VerticalAlignment::Bottom);
+        title_backdrop.IsHitTestVisible(false);
+        title_backdrop.Child(title);
+        cover_parts.host.Children().Append(title_backdrop);
+    } else {
+        title.FontSize(13.0);
+        title.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
+        title.Foreground(brush(palette().text));
+        title.LineHeight(18.5);
+        title.Height(37.0);
+        body.Children().Append(title);
+
         // Footer: artist + the site's own relative date on the left, view count pushed to the right.
         Grid meta;
         meta.MinHeight(17.0);
@@ -258,17 +296,35 @@ VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge
     card.VerticalAlignment(VerticalAlignment::Top);
     card.HorizontalContentAlignment(HorizontalAlignment::Stretch);
     card.VerticalContentAlignment(VerticalAlignment::Top);
+    if (simplified) {
+    card.Background(brush(0x000000, 0.0));
+    card.BorderBrush(brush(0x000000, 0.0));
+    card.BorderThickness(Thickness{0, 0, 0, 0});
+    card.CornerRadius(CornerRadius{8, 8, 8, 8});
+} else {
     card.Background(brush(palette().card));
     card.BorderBrush(brush(palette().border));
     card.BorderThickness(Thickness{1, 1, 1, 1});
     card.CornerRadius(CornerRadius{8, 8, 8, 8});
+}
 
     auto res = card.Resources();
-    res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(palette().card_hover));
-    res.Insert(box_value(L"ButtonBackgroundPressed"), brush(palette().card_pressed));
-    res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(palette().border));
-    res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(palette().border));
+    if (simplified) {
+        res.Insert(box_value(L"ButtonBackground"), brush(0x000000, 0.0));
+        res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(0x000000, 0.0));
+        res.Insert(box_value(L"ButtonBackgroundPressed"), brush(0x000000, 0.0));
+        res.Insert(box_value(L"ButtonBorderBrush"), brush(0x000000, 0.0));
+        res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(0x000000, 0.0));
+        res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(0x000000, 0.0));
+    } else {
 
+        res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(palette().card_hover));
+        res.Insert(box_value(L"ButtonBackgroundPressed"), brush(palette().card_pressed));
+        res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(palette().border));
+        res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(palette().border));
+    }
+    
+ 
     if (!item.video_code.empty()) {
         const std::string code = item.video_code;
         on_click(card, [code]() { host().open_video(code); });
