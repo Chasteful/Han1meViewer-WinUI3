@@ -15,6 +15,8 @@ std::optional<std::string> extract_error_message(const std::string& html);
 
 HomePage parse_home(const std::string& html, const std::string& base);
 SearchResult parse_search(const std::string& html, const std::string& base, uint32_t page);
+// Artist search grid (`/search?type=artist`): one entry per `.search-artist-card`.
+ArtistSearchResult parse_artist_search(const std::string& html, const std::string& base, uint32_t page);
 MyListResult parse_my_list(const std::string& html, const std::string& base);
 MyListResult parse_playlist_page(const std::string& html, const std::string& base);
 PlaylistsResult parse_playlist_summaries(const std::string& html, const std::string& base);

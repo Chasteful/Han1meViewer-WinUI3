@@ -905,6 +905,19 @@ SearchResult AppServices::search(const SearchParams& params) {
     return parser::parse_search(page.html, page.final_url, page_number);
 }
 
+ArtistSearchResult AppServices::search_artists(const std::string& query, uint32_t page) {
+    std::lock_guard<std::recursive_mutex> lock(impl_->mu);
+    Impl& d = *impl_;
+
+    const uint32_t page_number = std::max<uint32_t>(1, page);
+    std::string url = join_url(d.base_url, "search");
+    url = svc::append_query(std::move(url), "query", svc::trim_utf8(query));
+    url = svc::append_query(std::move(url), "type", "artist");
+    url = svc::append_query(std::move(url), "page", std::to_string(page_number));
+    const Impl::Page fetched = d.fetch_html(url);
+    return parser::parse_artist_search(fetched.html, fetched.final_url, page_number);
+}
+
 HanimeVideo AppServices::get_video(const std::string& video_code) {
     std::lock_guard<std::recursive_mutex> lock(impl_->mu);
     Impl& d = *impl_;

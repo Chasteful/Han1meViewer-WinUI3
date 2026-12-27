@@ -1072,6 +1072,63 @@ TEST(user_page_profile_and_uploaded_videos) {
     CHECK(throws_code([] { (void)parse_user_page("<html><body></body></html>", BASE, 1); }, "parse"));
 }
 
+TEST(artist_search_parses_cards_and_page_count) {
+    const std::string html = R"HTML(<html><body>
+<form><input id="skip-page-input" name="page" value="1" oninput="validateNumberInput(this, 1, 7)"></form>
+<div class="content-padding-new">
+  <div class="row no-gutter">
+    <div class="col-xs-6 col-sm-4 col-md-1 search-artist-card hover-lighter multiple-link-wrapper home-artist-card">
+      <a class="overlay" href="https://hanime1.me/search?query=HSCK&amp;genre="></a>
+      <div class="card-mobile-panel inner">
+        <div style="position: relative;">
+          <img style="width: 100%;" src="/image/icon/card_artist_background.jpg">
+          <img style="position: absolute;" src="https://i.imgur.com/mS6Fdr2b.png" loading="lazy">
+        </div>
+        <div class="card-mobile-details-wrapper">
+          <div class="card-mobile-title search-artist-title">HSCK</div>
+          <div class="card-mobile-genre-wrapper"><span class="card-mobile-user search-artist-count">47890 部影片</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="col-xs-6 col-sm-4 col-md-1 search-artist-card hover-lighter multiple-link-wrapper home-artist-card">
+      <a class="overlay" href="https://hanime1.me/search?query=Miku%20Artist&amp;genre="></a>
+      <div class="card-mobile-panel inner">
+        <div style="position: relative;">
+          <img style="width: 100%;" src="/image/icon/card_artist_background.jpg">
+        </div>
+        <div class="card-mobile-details-wrapper">
+          <div class="card-mobile-title search-artist-title">Miku Artist</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<ul class="pagination"><li><a class="page-link" href="?type=artist&amp;page=7">7</a></li></ul>
+</body></html>)HTML";
+    const ArtistSearchResult result =
+        parse_artist_search(html, "https://hanime1.me/search?type=artist", 1);
+    CHECK_EQ(result.page, uint32_t(1));
+    CHECK_EQ(result.total_pages, uint32_t(7));
+    CHECK_EQ(result.items.size(), size_t(2));
+    if (result.items.size() == 2) {
+        CHECK_EQ(result.items[0].name, std::string("HSCK"));
+        CHECK_EQ(result.items[0].query, std::string("HSCK"));
+        CHECK_EQ(result.items[0].avatar_url, Opt("https://i.imgur.com/mS6Fdr2b.png"));
+        CHECK_EQ(result.items[0].video_count, Opt("47890 部影片"));
+        CHECK_EQ(result.items[1].name, std::string("Miku Artist"));
+        CHECK_EQ(result.items[1].query, std::string("Miku Artist"));
+        CHECK(!result.items[1].avatar_url.has_value());
+        CHECK(!result.items[1].video_count.has_value());
+    }
+
+    const ArtistSearchResult empty = parse_artist_search(
+        "<html><body><div class=\"content-padding-new\"><div class=\"row\"></div></div></body></html>",
+        BASE, 3);
+    CHECK(empty.items.empty());
+    CHECK_EQ(empty.page, uint32_t(3));
+    CHECK_EQ(empty.total_pages, uint32_t(1));
+}
+
 }  // namespace
 
 int main() {

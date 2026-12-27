@@ -1489,6 +1489,45 @@ SearchResult parse_search(const std::string& html, const std::string& base, uint
     return result;
 }
 
+ArtistSearchResult parse_artist_search(const std::string& html, const std::string& base, uint32_t page) {
+    Document doc(html);
+    El* body = doc.root();
+    ArtistSearchResult result;
+    result.page = page;
+    result.total_pages = parse_list_max_page(body);
+    if (El* grid = select_first(body, ".content-padding-new")) {
+        for (El* card : select_all(grid, ".search-artist-card")) {
+            ArtistSearchItem item;
+            if (El* title = select_first(card, ".search-artist-title")) item.name = text_of(title);
+            if (item.name.empty()) continue;
+
+            // The overlay anchor carries the canonical query for the artist's video list.
+            item.query = item.name;
+            if (El* link = select_first(card, "a.overlay")) {
+                const std::string href = abs_attr(link, "href", base);
+                if (auto query = url_query_param(href, "query"); query && !query->empty()) {
+                    item.query = *query;
+                }
+            }
+
+            // The first image is the shared square background; the second one is the artist's own
+            // transparent overlay artwork.
+            const std::vector<El*> images = select_all(card, "img");
+            if (images.size() >= 2) {
+                const std::string avatar = abs_attr(images[1], "src", base);
+                if (!avatar.empty()) item.avatar_url = avatar;
+            }
+            if (El* count = select_first(card, ".search-artist-count")) {
+                const std::string caption = text_of(count);
+                if (!caption.empty()) item.video_count = caption;
+            }
+            result.items.push_back(std::move(item));
+        }
+    }
+    if (result.total_pages < 1) result.total_pages = 1;
+    return result;
+}
+
 MyListResult parse_my_list(const std::string& html, const std::string& base) {
     Document doc(html);
     El* body = doc.root();

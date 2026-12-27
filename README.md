@@ -46,7 +46,7 @@ include/hanime/        独立后端接口：Models、Error、HttpClient、Parser
 src/Services/          AppServices、ServiceInternals、HttpClient、SearchOptionsData.inc
 src/Parsing/           Parser.cpp（Lexbor：首页/搜索/详情/评论/播放列表/账户等）
 src/Playback/          MediaProxy.cpp（回环 Range 流、HLS 重写、URL 规范化）
-src/UI/                Ui 基础控件/主题；HomeSearch、VideoPage、LibrarySettings、AuthDialogs
+src/UI/                Ui 基础控件/主题；HomePage、SearchPage、VideoPage、LibrarySettings、AuthDialogs
 tests/                 离线测试：parser / service / store / media proxy
 assets/                图标、Logo、内置 search_options JSON
 third_party/           构建时还原的第三方源码与许可：lexbor-src、curl、nlohmann（不入库）

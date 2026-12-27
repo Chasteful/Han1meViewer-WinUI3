@@ -147,6 +147,23 @@ struct SearchResult {
     uint32_t page = 0;
 };
 
+// One creator in the site's artist search grid (`/search?type=artist`).
+struct ArtistSearchItem {
+    std::string name;
+    // Square overlay artwork shown on top of the default card background.
+    std::optional<std::string> avatar_url;
+    // Display caption exactly as served by the site, e.g. "47890 部影片".
+    std::optional<std::string> video_count;
+    // Canonical value of the card's `query` link, used to open that artist's videos.
+    std::string query;
+};
+
+struct ArtistSearchResult {
+    std::vector<ArtistSearchItem> items;
+    uint32_t total_pages = 0;
+    uint32_t page = 0;
+};
+
 struct MyListResult {
     std::vector<HanimeInfo> items;
     std::optional<std::string> description;
