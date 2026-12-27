@@ -3,6 +3,8 @@
 #include "Ui.h"
 #include "AppContext.h"
 
+#include <winrt/Microsoft.UI.Xaml.Hosting.h>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -19,6 +21,46 @@ std::wstring glyph(uint32_t code) { return std::wstring(1, static_cast<wchar_t>(
 
 GridLength star_length() { return GridLength{1.0, GridUnitType::Star}; }
 GridLength auto_length() { return GridLength{0.0, GridUnitType::Auto}; }
+
+// Approximates the site's text-shadow: #000 1px 0px 10px on the duration text. XAML's TextBlock
+// has no shadow property, so a SpriteVisual carrying a Composition DropShadow is placed on a
+// dedicated host layer *behind* the TextBlock; the shadow uses the text's alpha mask as its
+// shape. The host must be an empty sibling below the text in z-order, not an ancestor of it,
+// because ElementCompositionPreview child visuals draw above their host's XAML content.
+void apply_text_shadow(const Grid& host_element, const TextBlock& mask_source) {
+    auto attach = [host_element, mask_source]() {
+        try {
+            using winrt::Microsoft::UI::Composition::DropShadow;
+            using winrt::Microsoft::UI::Composition::SpriteVisual;
+            using winrt::Microsoft::UI::Xaml::Hosting::ElementCompositionPreview;
+            const auto host_visual = ElementCompositionPreview::GetElementVisual(host_element);
+            const auto compositor = host_visual.Compositor();
+            DropShadow shadow = compositor.CreateDropShadow();
+            shadow.BlurRadius(10.0f);
+            shadow.Offset(winrt::Windows::Foundation::Numerics::float3{1.0f, 0.0f, 0.0f});
+            shadow.Color(winrt::Windows::UI::Color{0xFF, 0x00, 0x00, 0x00});
+            shadow.Opacity(1.0f);
+            shadow.Mask(mask_source.GetAlphaMask());
+
+            SpriteVisual sprite = compositor.CreateSpriteVisual();
+            sprite.Shadow(shadow);
+            // Keep the shadow surface the same size as the XAML host.
+            auto size_expression = compositor.CreateExpressionAnimation(L"hostVisual.Size");
+            size_expression.SetReferenceParameter(L"hostVisual", host_visual);
+            sprite.StartAnimation(L"Size", size_expression);
+            ElementCompositionPreview::SetElementChildVisual(host_element, sprite);
+        } catch (...) {
+            // Text still renders normally if the composition shadow cannot be created.
+        }
+    };
+    // The alpha mask is only valid once the TextBlock has been laid out.
+    if (mask_source.IsLoaded()) {
+        attach();
+    } else {
+        mask_source.Loaded([attach](winrt::Windows::Foundation::IInspectable const&,
+                                    RoutedEventArgs const&) { attach(); });
+    }
+}
 
 }  // namespace
 
@@ -51,20 +93,10 @@ Border video_playing_overlay(double corner_radius) {
     return shade;
 }
 
-VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge,
-                                double card_width, bool fluid) {
-    const double inner_width = std::max(80.0, card_width - 14.0);
-    const bool simplified = is_simplified_video_card(item);
-    const double cover_ratio = simplified ? 4.0 / 3.0 : 0.5625;
-    const double cover_height =
-        std::max(96.0, std::min(simplified ? 360.0 : 184.0, std::round(inner_width * cover_ratio)));
-
-    StackPanel body;
-    body.Spacing(6.0);
-    body.Padding(Thickness{7, 7, 7, 9});
-
+VideoCoverParts build_video_cover(const HanimeInfo& item, double cover_width, double cover_height,
+                                  double corner_radius, bool fluid, bool show_badges) {
     Grid cover_host;
-    Border cover = round_image(item.cover_url, inner_width, cover_height, 5.5);
+    Border cover = round_image(item.cover_url, cover_width, cover_height, corner_radius);
     if (fluid) {
         cover.Width(std::numeric_limits<double>::quiet_NaN());
         cover.HorizontalAlignment(HorizontalAlignment::Stretch);
@@ -88,13 +120,36 @@ VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge
     }
     cover_host.Children().Append(cover);
     if (item.is_playing) {
-        // Keep the playing shade below the badges so the like rate and duration stay legible.
-        cover_host.Children().Append(video_playing_overlay(5.5));
+        // Keep the playing shade below the badges so the duration and badges stay legible.
+        cover_host.Children().Append(video_playing_overlay(corner_radius));
     }
-    if (show_duration_badge && !simplified) {
+    if (show_badges) {
+        // Duration at the top-left: plain light text with a soft dark shadow, like the site's
+        // .duration overlay (no pill background).
+        if (item.duration && !item.duration->empty()) {
+            Grid duration_root;
+            duration_root.HorizontalAlignment(HorizontalAlignment::Left);
+            duration_root.VerticalAlignment(VerticalAlignment::Top);
+            duration_root.Margin(Thickness{6, 4, 0, 0});
+
+            // Shadow layer first, text second: the text stays crisp on top of its shadow.
+            Grid shadow_host;
+            shadow_host.IsHitTestVisible(false);
+            duration_root.Children().Append(shadow_host);
+
+            TextBlock duration = text(*item.duration, 10.5, true, false);
+            duration.Foreground(brush(0xE8E6E3));
+            duration_root.Children().Append(duration);
+            duration_root.IsHitTestVisible(false);
+            apply_text_shadow(shadow_host, duration);
+            cover_host.Children().Append(duration_root);
+        }
+
+        // Bottom-right: like rate and view count in translucent pills. The duration no longer
+        // occupies this corner.
         const bool has_like_rate = item.like_rate && !item.like_rate->empty();
-        const bool has_duration = item.duration && !item.duration->empty();
-        if (has_like_rate || has_duration) {
+        const bool has_views = item.views && !item.views->empty();
+        if (has_like_rate || has_views) {
             auto make_badge = [](const auto& content) {
                 Border badge;
                 badge.Background(brush(0x000000, 0.3));
@@ -117,26 +172,41 @@ VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge
                 FontIcon thumb;
                 thumb.Glyph(glyph(0xE8E1));  // Like
                 thumb.FontSize(10.0);
-                thumb.Foreground(brush(0xFFFFFF));
+                thumb.Foreground(brush(0xE8E6E3));
                 thumb.VerticalAlignment(VerticalAlignment::Center);
                 TextBlock rate = text(*item.like_rate, 10.5, true, false);
-                rate.Foreground(brush(0xFFFFFF));
+                rate.Foreground(brush(0xE8E6E3));
                 row.Children().Append(thumb);
                 row.Children().Append(rate);
                 badges.Children().Append(make_badge(row));
             }
-            if (has_duration) {
-                TextBlock dt;
-                dt.Text(hs(*item.duration));
-                dt.FontSize(10.5);
-                dt.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
-                dt.Foreground(brush(0xFFFFFF));
-                badges.Children().Append(make_badge(dt));
+            if (has_views) {
+                TextBlock views = text(*item.views, 10.5, true, false);
+                views.Foreground(brush(0xE8E6E3));
+                badges.Children().Append(make_badge(views));
             }
             cover_host.Children().Append(badges);
         }
     }
-    body.Children().Append(cover_host);
+    return VideoCoverParts{cover_host, cover};
+}
+
+VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge,
+                                double card_width, bool fluid) {
+    const double inner_width = std::max(80.0, card_width - 14.0);
+    const bool simplified = is_simplified_video_card(item);
+    const double cover_ratio = simplified ? 4.0 / 3.0 : 0.5625;
+    const double cover_height =
+        std::max(96.0, std::min(simplified ? 360.0 : 184.0, std::round(inner_width * cover_ratio)));
+
+    StackPanel body;
+    body.Spacing(6.0);
+    body.Padding(Thickness{7, 7, 7, 9});
+
+    VideoCoverParts cover_parts =
+        build_video_cover(item, inner_width, cover_height, 5.5, fluid,
+                          show_duration_badge && !simplified);
+    body.Children().Append(cover_parts.host);
 
     TextBlock title;
     title.Text(hs(item.title.empty() ? std::string("未命名作品") : item.title));
@@ -219,11 +289,96 @@ VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge
         const std::string code = item.video_code;
         on_click(card, [code]() { host().open_video(code); });
     }
-    return VideoCardParts{card, cover};
+    return VideoCardParts{card, cover_parts.cover};
 }
 
 Button make_video_card(const HanimeInfo& item, bool show_duration_badge, double card_width) {
     return build_video_card(item, show_duration_badge, card_width, false).card;
+}
+
+Button build_video_list_card(const HanimeInfo& item, double cover_width) {
+    auto const pal = palette();
+    const double cover_height = std::round(cover_width * 0.5625);
+
+    Button row_button;
+    row_button.HorizontalAlignment(HorizontalAlignment::Stretch);
+    row_button.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+    row_button.VerticalContentAlignment(VerticalAlignment::Center);
+    row_button.Padding(Thickness{7, 7, 7, 7});
+    row_button.MinWidth(0);
+    row_button.MinHeight(cover_height + 14.0);
+    row_button.CornerRadius(CornerRadius{8, 8, 8, 8});
+    row_button.BorderThickness(Thickness{1, 1, 1, 1});
+
+    // Let the default Button template drive every visual state from these theme resources; a
+    // local Background/BorderBrush would shadow the PointerOver / Pressed state changes.
+    auto res = row_button.Resources();
+    res.Insert(box_value(L"ButtonBackground"), brush(pal.surface_alt));
+    res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(pal.chip_hover));
+    res.Insert(box_value(L"ButtonBackgroundPressed"), brush(pal.chip_pressed));
+    res.Insert(box_value(L"ButtonBackgroundDisabled"), brush(pal.surface_alt));
+    res.Insert(box_value(L"ButtonBorderBrush"), brush(pal.border));
+    res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(pal.border));
+    res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(pal.border));
+    res.Insert(box_value(L"ButtonBorderBrushDisabled"), brush(pal.border));
+    res.Insert(box_value(L"ButtonForeground"), brush(pal.text));
+    res.Insert(box_value(L"ButtonForegroundPointerOver"), brush(pal.text));
+    res.Insert(box_value(L"ButtonForegroundPressed"), brush(pal.text));
+    res.Insert(box_value(L"ButtonForegroundDisabled"), brush(pal.text_muted));
+
+    Grid g;
+    g.ColumnSpacing(12.0);
+    g.ColumnDefinitions().Append(ColumnDefinition());
+    g.ColumnDefinitions().GetAt(0).Width(auto_length());
+    g.ColumnDefinitions().Append(ColumnDefinition());
+    g.ColumnDefinitions().GetAt(1).Width(star_length());
+    // Presentational children must not become pointer targets, otherwise crossing from one child
+    // to another raises PointerExited / PointerEntered on the Button and flips it out of
+    // PointerOver while the cursor never left the row.
+    g.IsHitTestVisible(false);
+
+    VideoCoverParts cover_parts =
+        build_video_cover(item, cover_width, cover_height, 6.0, false, true);
+    cover_parts.host.VerticalAlignment(VerticalAlignment::Center);
+    g.Children().Append(cover_parts.host);
+
+    StackPanel info;
+    info.Spacing(3.0);
+    info.VerticalAlignment(VerticalAlignment::Center);
+    info.HorizontalAlignment(HorizontalAlignment::Stretch);
+
+    TextBlock title = text(item.title.empty() ? item.video_code : item.title, 13.5, true, false);
+    title.TextWrapping(TextWrapping::Wrap);
+    title.TextTrimming(TextTrimming::CharacterEllipsis);
+    title.MaxLines(2);
+    title.LineHeight(18.0);
+    info.Children().Append(title);
+
+    if (item.current_artist && !item.current_artist->empty()) {
+        TextBlock author = text(*item.current_artist, 12.0, false, true);
+        author.TextTrimming(TextTrimming::CharacterEllipsis);
+        info.Children().Append(author);
+    }
+
+    // Category and relative upload time, e.g. "2D动画 · 3天前".
+    std::string meta;
+    auto add_meta = [&meta](const std::optional<std::string>& value) {
+        if (!value || value->empty()) return;
+        if (!meta.empty()) meta += " \xC2\xB7 ";
+        meta += *value;
+    };
+    add_meta(item.genre);
+    add_meta(item.upload_time);
+    if (!meta.empty()) {
+        TextBlock meta_block = text(meta, 12.0, false, true);
+        meta_block.TextTrimming(TextTrimming::CharacterEllipsis);
+        info.Children().Append(meta_block);
+    }
+
+    Grid::SetColumn(info, 1);
+    g.Children().Append(info);
+    row_button.Content(g);
+    return row_button;
 }
 
 }  // namespace hanime::ui

@@ -24,9 +24,21 @@ struct VideoCardParts {
     winrt::Microsoft::UI::Xaml::Controls::Border cover{nullptr};
 };
 
-// The shared video tile. Normal cards have a 16:9 cover with like-rate and duration badges,
-// a two-line title and the artist / relative date plus view count. Simplified cards have a
-// 3:4 poster with only a two-line title. `fluid` stretches the cover when the card width is
+// Cover tile shared by grid cards and horizontal list rows: the rounded cover image, a
+// translucent "正在播放" overlay when the item is marked is_playing, the duration at the top-left
+// (plain light text with a soft shadow, like the site's .duration overlay) and the like rate /
+// view count in translucent pills at the bottom-right (.ai-badge). `fluid` stretches the cover
+// to the width chosen by a star-sized grid column.
+struct VideoCoverParts {
+    winrt::Microsoft::UI::Xaml::Controls::Grid host{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Border cover{nullptr};
+};
+VideoCoverParts build_video_cover(const HanimeInfo& item, double cover_width, double cover_height,
+                                  double corner_radius, bool fluid, bool show_badges);
+
+// The shared video tile. Normal cards have a 16:9 cover with duration and like-rate / view
+// badges, a two-line title and the artist / relative date plus view count. Simplified cards have
+// a 3:4 poster with only a two-line title. `fluid` stretches the cover when the card width is
 // chosen by a star-sized grid column. When the item is marked is_playing, a translucent
 // "正在播放" overlay is placed in the middle of the cover.
 VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge,
@@ -35,6 +47,13 @@ VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge
 winrt::Microsoft::UI::Xaml::Controls::Button make_video_card(const HanimeInfo& item,
                                                              bool show_duration_badge,
                                                              double card_width);
+
+// Horizontal row card for video lists (the series playlist): the shared cover tile on the left,
+// then title / author / "category · relative upload time" on the right. The row stretches to the
+// list width. The currently playing item is marked only by the cover overlay, never by a row
+// highlight. The caller wires the click handler.
+winrt::Microsoft::UI::Xaml::Controls::Button build_video_list_card(const HanimeInfo& item,
+                                                                   double cover_width);
 
 // Full-cover centered "正在播放" label used by video cards and the series list.
 winrt::Microsoft::UI::Xaml::Controls::Border video_playing_overlay(double corner_radius = 6.0);

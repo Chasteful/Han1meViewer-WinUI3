@@ -64,6 +64,8 @@ constexpr double kVideoRailGap = 24.0;
 // spans the whole panel width so the scrollbar sits on the panel's right edge; the cards
 // reserve this much space on their right instead of running underneath it.
 constexpr double kSideListScrollbarGutter = 16.0;
+// Cover width of a series playlist row; the 16:9 cover sits on the left of the horizontal card.
+constexpr double kSideRowCoverWidth = 176.0;
 // Reserved inside the page content so the window-level vertical scrollbar never covers
 // the video surface or the text below it.
 constexpr double kVideoScrollGutter = 20.0;
@@ -576,8 +578,6 @@ CommentReaction optimistic_reaction(const CommentReaction& a, bool positive) {
     return r;
 }
 
-// A clickable series episode row: enlarged cover + wrapped title + muted meta, light surface.
-// The caller wires on_click with the weak_ptr guard.
 Button side_link_button(std::string label, double font_size) {
     Button b;
     TextBlock t = text(std::move(label), font_size, true, false);
@@ -598,85 +598,6 @@ Button side_link_button(std::string label, double font_size) {
     res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(pal.subtle_hover));
     res.Insert(box_value(L"ButtonBackgroundPressed"), brush(pal.subtle_pressed));
     res.Insert(box_value(L"ButtonBackgroundDisabled"), brush(0x000000, 0.0));
-    return b;
-}
-
-Button media_row_button(const HanimeInfo& item, bool current) {
-    auto const pal = palette();
-    Button b;
-    b.HorizontalAlignment(HorizontalAlignment::Stretch);
-    b.HorizontalContentAlignment(HorizontalAlignment::Stretch);
-    b.VerticalContentAlignment(VerticalAlignment::Center);
-    b.Padding(Thickness{7, 7, 7, 7});
-    b.MinHeight(106);
-    b.CornerRadius(CornerRadius{8, 8, 8, 8});
-    b.BorderThickness(Thickness{1, 1, 1, 1});
-
-    // Do not assign Background / BorderBrush / Foreground as local values here: the default
-    // Button template swaps the ContentPresenter's brushes per CommonStates visual state using
-    // the Button* theme resources below. Supplying those resources on the button lets every state
-    // (Normal / PointerOver / Pressed / Disabled) resolve to a palette colour without a local
-    // value shadowing the template's state changes.
-    const PaletteColor normal_bg = current ? pal.accent_soft : pal.surface_alt;
-    const PaletteColor hover_bg = current ? pal.accent_soft_hover : pal.chip_hover;
-    const PaletteColor pressed_bg = current ? pal.accent_soft_hover : pal.chip_pressed;
-    const PaletteColor border_color = current ? pal.accent : pal.border;
-    auto res = b.Resources();
-    res.Insert(box_value(L"ButtonBackground"), brush(normal_bg));
-    res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(hover_bg));
-    res.Insert(box_value(L"ButtonBackgroundPressed"), brush(pressed_bg));
-    res.Insert(box_value(L"ButtonBackgroundDisabled"), brush(normal_bg));
-    res.Insert(box_value(L"ButtonBorderBrush"), brush(border_color));
-    res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(border_color));
-    res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(border_color));
-    res.Insert(box_value(L"ButtonBorderBrushDisabled"), brush(border_color));
-    res.Insert(box_value(L"ButtonForeground"), brush(pal.text));
-    res.Insert(box_value(L"ButtonForegroundPointerOver"), brush(pal.text));
-    res.Insert(box_value(L"ButtonForegroundPressed"), brush(pal.text));
-    res.Insert(box_value(L"ButtonForegroundDisabled"), brush(pal.text_muted));
-
-    Grid g;
-    g.ColumnSpacing(10);
-    g.ColumnDefinitions().Append(col_def(GridLength{0, GridUnitType::Auto}));
-    g.ColumnDefinitions().Append(col_def(GridLength{1, GridUnitType::Star}));
-    // The cover/title/meta are purely presentational: exclude them from hit testing so the Button
-    // itself stays the pointer's target. Otherwise crossing from one child (Grid, cover Border,
-    // TextBlock) to another raises PointerExited / PointerEntered on the Button, which makes the
-    // template flip PointerOver -> Normal while the cursor never left the row.
-    g.IsHitTestVisible(false);
-
-    Grid cover_host;
-    cover_host.VerticalAlignment(VerticalAlignment::Center);
-    Border cover = round_image(item.cover_url, 162, 91.5, 6);
-    cover_host.Children().Append(cover);
-    if (current) cover_host.Children().Append(video_playing_overlay(6.0));
-    g.Children().Append(cover_host);
-
-    StackPanel info;
-    info.Spacing(4);
-    info.VerticalAlignment(VerticalAlignment::Center);
-    info.HorizontalAlignment(HorizontalAlignment::Stretch);
-
-    TextBlock title = wrapped(item.title.empty() ? item.video_code : item.title, 13.5, true);
-    title.MaxLines(2);
-    title.TextTrimming(TextTrimming::CharacterEllipsis);
-    info.Children().Append(title);
-
-    std::string meta;
-    if (item.current_artist && !item.current_artist->empty()) meta = *item.current_artist;
-    if (item.duration && !item.duration->empty()) {
-        if (!meta.empty()) meta += "  ·  ";
-        meta += *item.duration;
-    }
-    if (meta.empty() && item.views && !item.views->empty()) meta = "播放 " + *item.views;
-    if (!meta.empty()) {
-        TextBlock m = meta_text(meta, 12.0);
-        m.TextTrimming(TextTrimming::CharacterEllipsis);
-        info.Children().Append(m);
-    }
-    Grid::SetColumn(info, 1);
-    g.Children().Append(info);
-    b.Content(g);
     return b;
 }
 
@@ -3950,8 +3871,11 @@ UIElement VideoView::build_side_() {
     episodes.Margin(Thickness{0, 0, kSideListScrollbarGutter, 0});
     for (const auto& item : playlist.video) {
         if (item.video_code.empty()) continue;
-        const bool current = item.video_code == code_;
-        Button row = media_row_button(item, current);
+        // The playing entry is marked only by the cover's "正在播放" overlay, not by a row
+        // highlight.
+        HanimeInfo entry = item;
+        entry.is_playing = entry.video_code == code_;
+        Button row = build_video_list_card(entry, kSideRowCoverWidth);
         on_click(row, [weak, target = item.video_code]() {
             if (auto self = weak.lock()) {
                 if (!self->alive_.load()) return;
