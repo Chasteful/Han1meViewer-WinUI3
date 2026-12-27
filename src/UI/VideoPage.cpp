@@ -16,6 +16,7 @@
 #include <winrt/Windows.Media.Core.h>
 #include <winrt/Windows.Media.Playback.h>
 #include <winrt/Windows.ApplicationModel.DataTransfer.h>
+#include <winrt/Microsoft.UI.Xaml.Hosting.h>
 
 #include <algorithm>
 #include <atomic>
@@ -875,10 +876,21 @@ private:
     Grid body_grid_{nullptr};
     ColumnDefinition body_side_col_{nullptr};
     StackPanel main_col_{nullptr};
-    StackPanel side_col_{nullptr};
+    // The series panel lives in a fixed-height Grid: the header takes an Auto row and the
+    // episode ScrollViewer a Star row, so it always receives a finite viewport height and
+    // scrolls internally instead of growing past the window.
+    Grid side_col_{nullptr};
+    Border side_frame_{nullptr};
     ScrollViewer side_list_{nullptr};
+    // Sticky sidebar: it stays inside the page ScrollViewer and only receives a vertical
+    // Translation while it is pinned. The Translation is driven by a composition expression
+    // on the ScrollViewer's manipulation Translation, so it is applied in the same frame as
+    // the scroll instead of lagging behind a UI-thread TranslateTransform update.
     TranslateTransform sticky_side_transform_{nullptr};
-    double sticky_side_y_ = 0.0;
+    winrt::Microsoft::UI::Composition::Visual side_visual_{nullptr};
+    winrt::Microsoft::UI::Composition::CompositionPropertySet scroll_manip_{nullptr};
+    winrt::Microsoft::UI::Composition::ExpressionAnimation sticky_expr_{nullptr};
+    double sticky_pin_offset_ = -1.0;
     TextBlock version_label_{nullptr};
     ComboBox version_box_{nullptr};
     ComboBox quality_box_{nullptr};
@@ -1170,10 +1182,23 @@ void VideoView::build_shell_() {
     build_player_ui_();
 
     std::weak_ptr<VideoView> weak = weak_from_this();
+    root_.Loaded([weak](IInspectable const&, RoutedEventArgs const&) {
+        if (auto self = weak.lock()) {
+            if (!self->alive_.load()) return;
+            self->update_sticky_side_();
+        }
+    });
+    page_panel_.LayoutUpdated([weak](IInspectable const&, IInspectable const&) {
+        if (auto self = weak.lock()) {
+            if (self->alive_.load()) self->update_sticky_side_();
+        }
+    });
     page_scroll_.ViewChanged(
         [weak](IInspectable const&, ScrollViewerViewChangedEventArgs const&) {
             if (auto self = weak.lock()) {
-                if (self->alive_.load()) self->update_sticky_side_();
+                // With the composition expression in place no per-frame work is needed; this
+                // only keeps the Transform fallback alive if composition setup failed.
+                if (self->alive_.load() && !self->sticky_expr_) self->update_sticky_side_();
             }
         });
     page_scroll_.SizeChanged([weak](IInspectable const&, SizeChangedEventArgs const&) {
@@ -2885,10 +2910,13 @@ void VideoView::show_detail_loading_() {
     if (!page_panel_) return;
     page_panel_.Children().Clear();
     body_grid_ = nullptr;
+    reset_sticky_side_();
+    sticky_expr_ = nullptr;
+    scroll_manip_ = nullptr;
+    side_visual_ = nullptr;
     side_col_ = nullptr;
     side_list_ = nullptr;
-    sticky_side_transform_ = nullptr;
-    sticky_side_y_ = 0.0;
+    side_frame_ = nullptr;
     related_panel_ = nullptr;
     related_cards_.clear();
     main_col_ = nullptr;
@@ -2911,10 +2939,13 @@ void VideoView::show_detail_error_(const std::string& message) {
     auto const pal = palette();
     page_panel_.Children().Clear();
     body_grid_ = nullptr;
+    reset_sticky_side_();
+    sticky_expr_ = nullptr;
+    scroll_manip_ = nullptr;
+    side_visual_ = nullptr;
     side_col_ = nullptr;
     side_list_ = nullptr;
-    sticky_side_transform_ = nullptr;
-    sticky_side_y_ = 0.0;
+    side_frame_ = nullptr;
     related_panel_ = nullptr;
     related_cards_.clear();
     main_col_ = nullptr;
@@ -3806,13 +3837,13 @@ void VideoView::start_download_(int source_index) {
 
 UIElement VideoView::build_side_() {
     auto weak = weak_from_this();
-    side_col_ = StackPanel{};
-    side_col_.Spacing(0);
+    side_col_ = Grid{};
     side_col_.HorizontalAlignment(HorizontalAlignment::Stretch);
     side_col_.VerticalAlignment(VerticalAlignment::Top);
+    side_frame_ = nullptr;
     sticky_side_transform_ = TranslateTransform{};
     side_col_.RenderTransform(sticky_side_transform_);
-    sticky_side_y_ = 0.0;
+    sticky_pin_offset_ = -1.0;
     side_list_ = nullptr;
     has_side_panel_ = false;
 
@@ -3844,10 +3875,15 @@ UIElement VideoView::build_side_() {
     frame.Padding(Thickness{12, 14, 10, 12});
     frame.HorizontalAlignment(HorizontalAlignment::Stretch);
     frame.VerticalAlignment(VerticalAlignment::Top);
+    side_frame_ = frame;
 
     Grid layout;
     layout.RowDefinitions().Append(row_def(GridLength{0, GridUnitType::Auto}));
     layout.RowDefinitions().Append(row_def(GridLength{1, GridUnitType::Star}));
+
+    StackPanel header;
+    header.Spacing(4);
+    header.Margin(Thickness{0, 0, 2, 9});
 
     const std::string list_name =
         (playlist.playlist_name && !playlist.playlist_name->empty()) ? *playlist.playlist_name
@@ -3928,6 +3964,11 @@ UIElement VideoView::build_side_() {
     side_col_.Children().Append(frame);
     side_list_ = list;
     side_col_.SizeChanged([weak](IInspectable const&, SizeChangedEventArgs const&) {
+        if (auto self = weak.lock()) {
+            if (self->alive_.load()) self->update_sticky_side_();
+        }
+    });
+    frame.SizeChanged([weak](IInspectable const&, SizeChangedEventArgs const&) {
         if (auto self = weak.lock()) {
             if (self->alive_.load()) self->update_sticky_side_();
         }
@@ -4147,10 +4188,10 @@ void VideoView::layout_related_(double main_width) {
 }
 
 void VideoView::reset_sticky_side_() {
-    sticky_side_y_ = 0.0;
-    if (!sticky_side_transform_) return;
+    sticky_pin_offset_ = -1.0;
     try {
-        sticky_side_transform_.Y(0.0);
+        if (sticky_expr_) sticky_expr_.SetScalarParameter(L"StickyPinOffset", 10000000.0f);
+        if (sticky_side_transform_) sticky_side_transform_.Y(0.0);
     } catch (...) {
     }
 }
@@ -4161,41 +4202,79 @@ void VideoView::update_side_viewport_() {
         const bool constrain = has_side_panel_ && !narrow_mode_applied_ && !is_immersive_();
         double viewport = page_scroll_ ? page_scroll_.ViewportHeight() : 0.0;
         if (!(viewport > 0.0) && root_) viewport = root_.ActualHeight();
-        const double target =
-            (constrain && viewport > 0.0) ? viewport : std::numeric_limits<double>::quiet_NaN();
+        // The sticky panel sits page_panel_'s top margin below the viewport top, so subtract
+        // that inset: the panel never exceeds the window height and its bottom stays fully
+        // visible (including the inner scrollbar) once pinned.
+        const double top_inset = page_panel_ ? page_panel_.Margin().Top : 0.0;
+        const double target = (constrain && viewport > top_inset)
+                                  ? viewport - top_inset
+                                  : std::numeric_limits<double>::quiet_NaN();
+        // Cap the whole Grid (not the frame) at the visible viewport height: the Auto header
+        // row keeps its size and the Star ScrollViewer row gets the remaining finite height,
+        // so a long episode list scrolls inside the panel instead of growing past the window.
+        // A short list still shrinks to its content height.
         const double current = side_col_.MaxHeight();
         if (std::isnan(target)) {
             if (!std::isnan(current)) side_col_.MaxHeight(target);
         } else if (std::isnan(current) || std::abs(current - target) > 0.5) {
             side_col_.MaxHeight(target);
         }
+        if (!std::isnan(side_col_.Height())) side_col_.Height(std::numeric_limits<double>::quiet_NaN());
     } catch (...) {
     }
 }
 
 void VideoView::update_sticky_side_() {
-    if (!sticky_side_transform_ || !side_col_ || !body_grid_ || !page_panel_ || !page_scroll_ ||
-        !has_side_panel_ || narrow_mode_applied_ || is_immersive_() ||
-        page_scroll_.Visibility() != Visibility::Visible) {
+    if (!side_col_ || !side_frame_ || !body_grid_ || !page_panel_ || !page_scroll_) return;
+    const bool active = has_side_panel_ && !narrow_mode_applied_ && !is_immersive_() &&
+                        page_scroll_.Visibility() == Visibility::Visible;
+    if (!active) {
         reset_sticky_side_();
         return;
     }
-    double y = 0.0;
     try {
-        const double natural_top =
-            body_grid_.TransformToVisual(page_panel_)
-                .TransformPoint(winrt::Windows::Foundation::Point{0.0f, 0.0f})
-                .Y;
-        const double max_shift = std::max(0.0, body_grid_.ActualHeight() - side_col_.ActualHeight());
-        y = std::clamp(page_scroll_.VerticalOffset() - natural_top, 0.0, max_shift);
+        // Set up the compositor expression once per side panel. The panel stays in its normal
+        // slot inside the page ScrollViewer; only while it is pinned does it receive a
+        // Translation equal to (scroll offset - offset at which its top reaches the viewport
+        // top). The expression reads the ScrollViewer's manipulation Translation, so the
+        // translation is produced on the compositor in the same frame as the scroll.
+        if (!sticky_expr_) {
+            using winrt::Microsoft::UI::Xaml::Hosting::ElementCompositionPreview;
+            ElementCompositionPreview::SetIsTranslationEnabled(side_col_, true);
+            side_visual_ = ElementCompositionPreview::GetElementVisual(side_col_);
+            auto compositor = side_visual_.Compositor();
+            scroll_manip_ = ElementCompositionPreview::GetScrollViewerManipulationPropertySet(page_scroll_);
+            auto expr = compositor.CreateExpressionAnimation(
+                L"Max(0, 0 - ScrollManip.Translation.Y - StickyPinOffset)");
+            expr.SetReferenceParameter(L"ScrollManip", scroll_manip_);
+            expr.SetScalarParameter(L"StickyPinOffset", 10000000.0f);
+            side_visual_.StartAnimation(L"Translation.Y", expr);
+            sticky_expr_ = expr;
+        }
+        // Offset of the body row relative to the page content. Once the page has scrolled
+        // this far the sidebar's natural viewport position has reached the page's top
+        // inset, which is where the zero-strength Translation holds it.
+        const double pin_offset = std::max(
+            0.0,
+            static_cast<double>(body_grid_.TransformToVisual(page_panel_)
+                                    .TransformPoint(winrt::Windows::Foundation::Point{0.0f, 0.0f})
+                                    .Y));
+        if (sticky_expr_) {
+            if (sticky_pin_offset_ < 0.0 || std::abs(sticky_pin_offset_ - pin_offset) > 0.25) {
+                sticky_pin_offset_ = pin_offset;
+                sticky_expr_.SetScalarParameter(L"StickyPinOffset", static_cast<float>(pin_offset));
+            }
+            if (sticky_side_transform_ && sticky_side_transform_.Y() != 0.0) {
+                sticky_side_transform_.Y(0.0);
+            }
+        } else if (sticky_side_transform_) {
+            sticky_pin_offset_ = pin_offset;
+            sticky_side_transform_.Y(std::max(0.0, page_scroll_.VerticalOffset() - pin_offset));
+        }
     } catch (...) {
-        y = 0.0;
-    }
-    if (std::abs(y - sticky_side_y_) <= 0.5) return;
-    try {
-        sticky_side_transform_.Y(y);
-        sticky_side_y_ = y;
-    } catch (...) {
+        sticky_expr_ = nullptr;
+        scroll_manip_ = nullptr;
+        side_visual_ = nullptr;
     }
 }
 
@@ -4298,7 +4377,9 @@ UIElement VideoView::build_body_() {
     if (body_side_col_) {
         body_side_col_.Width(GridLength{has_side_panel_ ? kVideoSideWidth : 0.0, GridUnitType::Pixel});
     }
-    if (narrow_mode_applied_) side_col_.Margin(Thickness{0, 8, 0, 0});
+    // The series panel stays in the body grid next to the main column. apply_layout_ moves it
+    // below the main column in the narrow layout; in the wide layout it is the in-flow sticky
+    // element handled by update_sticky_side_.
     Grid::SetColumn(side_col_, 1);
     Grid::SetRow(side_col_, 0);
     body_grid_.Children().Append(side_col_);
@@ -4318,10 +4399,14 @@ void VideoView::render_content_() {
     if (!page_panel_) return;
     page_panel_.Children().Clear();
     body_grid_ = nullptr;
+    reset_sticky_side_();
+    sticky_expr_ = nullptr;
+    scroll_manip_ = nullptr;
+    side_visual_ = nullptr;
     side_col_ = nullptr;
     side_list_ = nullptr;
     sticky_side_transform_ = nullptr;
-    sticky_side_y_ = 0.0;
+    side_frame_ = nullptr;
     main_col_ = nullptr;
     picker_host_ = nullptr;
     intro_body_ = nullptr;

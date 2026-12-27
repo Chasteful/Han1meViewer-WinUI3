@@ -316,7 +316,10 @@ private:
         } catch (...) {
         }
         try {
-            if (nav_) nav_.IsPaneVisible(!immersive);
+            // The navigation pane is always a light-dismiss overlay (LeftMinimal), so entering
+            // immersive video modes only closes it; it stays fully usable from the title bar
+            // toggle while the video keeps the full page width.
+            if (nav_ && immersive) nav_.IsPaneOpen(false);
         } catch (...) {
         }
     }
@@ -673,10 +676,13 @@ private:
         nav.IsPaneToggleButtonVisible(false);
         nav.IsSettingsVisible(false);
         nav.IsBackButtonVisible(NavigationViewBackButtonVisible::Collapsed);
-        nav.PaneDisplayMode(NavigationViewPaneDisplayMode::Auto);
+        // Always present the pane as an overlay: opening/closing the navigation must never
+        // re-measure or narrow the page. LeftMinimal keeps a real, populated pane above the
+        // content (with light-dismiss) instead of hiding it while an immersive video plays.
+        nav.PaneDisplayMode(NavigationViewPaneDisplayMode::LeftMinimal);
         nav.OpenPaneLength(240.0);
         nav.CompactPaneLength(48.0);
-        nav.IsPaneOpen(true);
+        nav.IsPaneOpen(false);
         nav.AlwaysShowHeader(false);
         nav.IsTitleBarAutoPaddingEnabled(false);
         nav.Background(mica_active_ ? ui::brush(0x000000, 0.0) : ui::brush(pal.bg));
@@ -735,6 +741,7 @@ private:
                 if (index < 0 || index >= static_cast<int>(nav_items_.size())) return;
                 const NavEntry entry = nav_items_[static_cast<size_t>(index)];
                 navigate_impl(entry.route, entry.param);
+                nav_.IsPaneOpen(false);
             } catch (...) {
             }
         });
