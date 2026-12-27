@@ -941,7 +941,7 @@ private:
             StackPanel brand_head;
             brand_head.Spacing(3);
             brand_head.Children().Append(text("品牌", 14, true, false));
-            TextBlock brand_hint = text("可同时选择多个品牌。", 12, false, true);
+            TextBlock brand_hint = text("可同时选择多个品牌，选中的品牌会作为关键词参与搜索。", 12, false, true);
             brand_hint.TextWrapping(TextWrapping::Wrap);
             brand_head.Children().Append(brand_hint);
             body.Children().Append(brand_head);
@@ -1167,7 +1167,16 @@ private:
             params.broad = st->broad;
         }
         params.tags = st->selected_tags;
-        params.brands = st->selected_brands;
+        // Brands are searched by keyword rather than the site's brands[] filter. Merge
+        // them with the typed keyword so both remain part of the same query.
+        std::string keyword_query = query;
+        for (const std::string& brand : st->selected_brands) {
+            const std::string keyword = trim_copy(brand);
+            if (keyword.empty()) continue;
+            if (!keyword_query.empty()) keyword_query += ' ';
+            keyword_query += keyword;
+        }
+        if (!keyword_query.empty()) params.query = keyword_query;
 
         const uint64_t gen = ++guard->gen;
         st->loading = true;
