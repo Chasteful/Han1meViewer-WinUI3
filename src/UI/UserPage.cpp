@@ -497,14 +497,14 @@ private:
         share.MinHeight(0);
         share.Height(36.0);
         share.CornerRadius(CornerRadius{18, 18, 18, 18});
-        share.Background(brush(0x4A3A48, 0.15));
+        share.Background(brush(0xFFFFFF, 0.15));
         share.Foreground(brush(0xFFFFFF));
         share.BorderThickness(Thickness{0, 0, 0, 0});
         share.HorizontalAlignment(stretch ? HorizontalAlignment::Stretch : HorizontalAlignment::Left);
         if (!stretch) share.MinWidth(84.0);
         auto res = share.Resources();
-        res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(0x5A4757, 0.86));
-        res.Insert(box_value(L"ButtonBackgroundPressed"), brush(0x382C37, 0.90));
+        res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(0xFFFFFF, 0.20));
+        res.Insert(box_value(L"ButtonBackgroundPressed"), brush(0xFFFFFF, 0.25));
         res.Insert(box_value(L"ButtonForegroundPointerOver"), brush(0xFFFFFF));
         res.Insert(box_value(L"ButtonForegroundPressed"), brush(0xFFFFFF));
         res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(0xFFFFFF, 0.0));
@@ -644,11 +644,13 @@ private:
         search.BorderThickness(Thickness{0, 0, 0, 0});
         search.VerticalAlignment(VerticalAlignment::Bottom);
         search.VerticalContentAlignment(VerticalAlignment::Bottom);
-        auto res = tab.Resources();
+
+        auto res = search.Resources();
         res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(0xFFFFFF, 0.0));
         res.Insert(box_value(L"ButtonBackgroundPressed"), brush(0xFFFFFF, 0.0));
         res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(0xFFFFFF, 0.0));
         res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(0xFFFFFF, 0.0));
+
         auto weak = weak_from_this();
         on_click(search, [weak]() {
             if (auto self = weak.lock()) {
