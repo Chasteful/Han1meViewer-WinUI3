@@ -497,7 +497,7 @@ private:
         share.MinHeight(0);
         share.Height(36.0);
         share.CornerRadius(CornerRadius{18, 18, 18, 18});
-        share.Background(brush(0x4A3A48, 0.72));
+        share.Background(brush(0x4A3A48, 0.15));
         share.Foreground(brush(0xFFFFFF));
         share.BorderThickness(Thickness{0, 0, 0, 0});
         share.HorizontalAlignment(stretch ? HorizontalAlignment::Stretch : HorizontalAlignment::Left);
@@ -644,6 +644,11 @@ private:
         search.BorderThickness(Thickness{0, 0, 0, 0});
         search.VerticalAlignment(VerticalAlignment::Bottom);
         search.VerticalContentAlignment(VerticalAlignment::Bottom);
+        auto res = tab.Resources();
+        res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(0xFFFFFF, 0.0));
+        res.Insert(box_value(L"ButtonBackgroundPressed"), brush(0xFFFFFF, 0.0));
+        res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(0xFFFFFF, 0.0));
+        res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(0xFFFFFF, 0.0));
         auto weak = weak_from_this();
         on_click(search, [weak]() {
             if (auto self = weak.lock()) {
@@ -1044,8 +1049,8 @@ private:
         section.Spacing(0.0);
 
         Grid heading;
-        heading.Margin(Thickness{mobile_ ? 10.0 : 0.0, 0, mobile_ ? 10.0 : 0.0,
-                                 mobile_ ? 15.0 : 20.0});
+        // Same outer margin as the site's `.horizontal-row-title h3`.
+        heading.Margin(Thickness{0.0, mobile_ ? 29.0 : 15.0, 0.0, mobile_ ? 15.0 : 20.0});
         heading.ColumnDefinitions().Append(user_col_def(GridLength{1, GridUnitType::Star}));
         heading.ColumnDefinitions().Append(user_col_def(GridLength{0, GridUnitType::Auto}));
         TextBlock title_text;
@@ -1053,27 +1058,29 @@ private:
         title_text.FontSize(mobile_ ? 19.0 : 25.0);
         title_text.FontWeight(mobile_ ? FontWeights::Bold() : FontWeights::Medium());
         title_text.Foreground(brush(palette().text));
+        if (mobile_) title_text.Padding(Thickness{10.0, 0, 10.0, 0});
         title_text.VerticalAlignment(VerticalAlignment::Center);
         heading.Children().Append(title_text);
 
         Button more;
-        more.Content(box_value(hs("查看更多")));
+        more.Content(box_value(hs(mobile_ ? "更多＞" : "查看更多＞")));
         more.FontSize(mobile_ ? 11.0 : 15.0);
-        more.Padding(Thickness{mobile_ ? 9.0 : 12.0, mobile_ ? 3.0 : 5.0,
-                               mobile_ ? 9.0 : 12.0, mobile_ ? 3.0 : 5.0});
+        more.Padding(Thickness{mobile_ ? 4.0 : 6.0, 0, mobile_ ? 4.0 : 6.0, 0});
         more.MinWidth(0);
         more.MinHeight(0);
-        more.CornerRadius(CornerRadius{100, 100, 100, 100});
+        more.CornerRadius(CornerRadius{0, 0, 0, 0});
         more.Background(brush(0x000000, 0.0));
         more.Foreground(brush(palette().text_muted));
-        more.BorderBrush(brush(0x888888, 0.85));
-        more.BorderThickness(Thickness{1, 1, 1, 1});
+        more.BorderBrush(brush(0xFFFFFF, 0.0));
+        more.BorderThickness(Thickness{0, 0, 0, 0});
         more.VerticalAlignment(VerticalAlignment::Center);
         auto res = more.Resources();
-        res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(palette().button_hover));
-        res.Insert(box_value(L"ButtonBackgroundPressed"), brush(palette().button_pressed));
-        res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(0xaaaaaa));
-        res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(0xaaaaaa));
+        res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(0x000000, 0.0));
+        res.Insert(box_value(L"ButtonBackgroundPressed"), brush(0x000000, 0.0));
+        res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(0xFFFFFF, 0.0));
+        res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(0xFFFFFF, 0.0));
+        res.Insert(box_value(L"ButtonForegroundPointerOver"), brush(palette().text));
+        res.Insert(box_value(L"ButtonForegroundPressed"), brush(palette().text));
         auto weak = weak_from_this();
         on_click(more, [weak, more_tab]() {
             if (auto self = weak.lock()) self->switch_tab_(more_tab);
