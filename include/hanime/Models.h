@@ -84,6 +84,8 @@ struct MyListState {
 
 struct Playlist {
     std::optional<std::string> playlist_name;
+    // Label shown before the title link on the site, e.g. "系列" (a series) or "社团" (uploader).
+    std::optional<std::string> title_label;
     // Code from the title link's `?list=...` query, used to open the playlist page.
     std::optional<std::string> list_code;
     std::vector<HanimeInfo> video;

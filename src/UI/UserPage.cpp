@@ -6,6 +6,7 @@
 #include "pch.h"
 #include "Views.h"
 #include "Ui.h"
+#include "VideoCard.h"
 #include "AppContext.h"
 
 #include "hanime/Error.h"
@@ -312,66 +313,6 @@ private:
         header_host_.Children().Append(card(inner, 14.0, 18.0));
     }
 
-    Button make_video_card_(const HanimeInfo& item, double width) {
-        auto const pal = palette();
-        auto weak = weak_from_this();
-        const double cover_w = std::max(120.0, width - 16.0);
-        const double cover_h = std::round(cover_w * 9.0 / 16.0);
-
-        StackPanel body;
-        body.Spacing(6.0);
-        body.Children().Append(round_image(item.cover_url, cover_w, cover_h, 8.0));
-
-        TextBlock title = text(item.title.empty() ? std::string("未命名作品") : item.title, 14.0, true, false);
-        title.TextWrapping(TextWrapping::Wrap);
-        title.MaxLines(2);
-        title.TextTrimming(TextTrimming::CharacterEllipsis);
-        title.LineHeight(20.0);
-        title.Height(40.0);
-        body.Children().Append(title);
-
-        std::string meta;
-        if (item.duration && !item.duration->empty()) meta += *item.duration;
-        if (item.views && !item.views->empty()) {
-            if (!meta.empty()) meta += "  ·  ";
-            meta += *item.views;
-        }
-        if (item.upload_time && !item.upload_time->empty()) {
-            if (!meta.empty()) meta += "  ·  ";
-            meta += *item.upload_time;
-        }
-        if (!meta.empty()) body.Children().Append(text(meta, 12.0, false, true));
-
-        Button card_button;
-        card_button.Content(body);
-        card_button.Width(width);
-        card_button.MinWidth(0);
-        card_button.MinHeight(0);
-        card_button.Padding(Thickness{8, 8, 8, 10});
-        card_button.HorizontalAlignment(HorizontalAlignment::Stretch);
-        card_button.VerticalAlignment(VerticalAlignment::Top);
-        card_button.HorizontalContentAlignment(HorizontalAlignment::Stretch);
-        card_button.VerticalContentAlignment(VerticalAlignment::Top);
-        card_button.Background(brush(pal.card));
-        card_button.BorderBrush(brush(pal.border));
-        card_button.BorderThickness(Thickness{1, 1, 1, 1});
-        card_button.CornerRadius(CornerRadius{8, 8, 8, 8});
-        auto res = card_button.Resources();
-        res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(pal.card_hover));
-        res.Insert(box_value(L"ButtonBackgroundPressed"), brush(pal.card_pressed));
-        res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(pal.border));
-        res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(pal.border));
-        if (!item.video_code.empty()) {
-            const std::string target = item.video_code;
-            on_click(card_button, [weak, target]() {
-                if (auto self = weak.lock()) {
-                    if (self->alive_.load()) host().open_video(target);
-                }
-            });
-        }
-        return card_button;
-    }
-
     void rebuild_grid_() {
         if (!grid_host_) return;
         grid_host_.Children().Clear();
@@ -382,9 +323,10 @@ private:
             return;
         }
         const double w = page_ && page_.Width() > 100.0 ? page_.Width() : 900.0;
-        const double gap = 16.0;
-        int cols = static_cast<int>((w + gap) / (236.0 + gap));
-        cols = std::max(1, std::min(6, cols));
+        const double gap = kVideoCardGap;
+        int cols = static_cast<int>(
+            std::floor((w + gap) / (kVideoCardTargetWidth + gap)));
+        cols = std::max(1, std::min(8, cols));
         const double cw = std::max(160.0, std::floor((w - gap * (cols - 1)) / cols));
 
         Grid grid;
@@ -398,7 +340,7 @@ private:
             grid.RowDefinitions().Append(user_row_def(GridLength{0, GridUnitType::Auto}));
         }
         for (size_t i = 0; i < data_.videos.size(); ++i) {
-            Button card_button = make_video_card_(data_.videos[i], cw);
+            Button card_button = build_video_card(data_.videos[i], true, cw, true).card;
             Grid::SetColumn(card_button, static_cast<int>(i % static_cast<size_t>(cols)));
             Grid::SetRow(card_button, static_cast<int>(i / static_cast<size_t>(cols)));
             grid.Children().Append(card_button);

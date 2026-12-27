@@ -403,8 +403,9 @@ std::string collapsed_introduction(const std::string& raw) {
     return out;
 }
 
-// Transparent text link: accent on hover, underlined while hovered.
-Button text_link_button(std::string label, double font_size = 13.0, bool bold = false, bool muted = false) {
+// Transparent text link: accent on hover, underlined while hovered unless `underline` is false.
+Button text_link_button(std::string label, double font_size = 13.0, bool bold = false, bool muted = false,
+                        bool underline = false) {
     auto const pal = palette();
     Button b;
     TextBlock tb = text(label, font_size, bold, muted);
@@ -428,18 +429,20 @@ Button text_link_button(std::string label, double font_size = 13.0, bool bold = 
     res.Insert(box_value(L"ButtonForegroundPointerOver"), brush(pal.accent));
     res.Insert(box_value(L"ButtonForegroundPressed"), brush(pal.accent));
     res.Insert(box_value(L"ButtonForegroundDisabled"), brush(pal.text_muted));
-    b.PointerEntered([tb](IInspectable const&, winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&) {
-        try {
-            tb.TextDecorations(winrt::Windows::UI::Text::TextDecorations::Underline);
-        } catch (...) {
-        }
-    });
-    b.PointerExited([tb](IInspectable const&, winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&) {
-        try {
-            tb.TextDecorations(winrt::Windows::UI::Text::TextDecorations::None);
-        } catch (...) {
-        }
-    });
+    if (underline) {
+        b.PointerEntered([tb](IInspectable const&, winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&) {
+            try {
+                tb.TextDecorations(winrt::Windows::UI::Text::TextDecorations::Underline);
+            } catch (...) {
+            }
+        });
+        b.PointerExited([tb](IInspectable const&, winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&) {
+            try {
+                tb.TextDecorations(winrt::Windows::UI::Text::TextDecorations::None);
+            } catch (...) {
+            }
+        });
+    }
     return b;
 }
 
@@ -3543,7 +3546,7 @@ UIElement VideoView::build_title_() {
         });
         names.Children().Append(name_link);
         if (!genre.empty()) {
-            Button genre_link = text_link_button(genre, 12.5, false, true);
+            Button genre_link = text_link_button(genre, 12.5, false, true, true);
             on_click(genre_link, [weak, genre]() {
                 if (auto self = weak.lock()) {
                     if (self->alive_.load()) host().open_search_filtered("", genre, "");
@@ -3810,21 +3813,6 @@ UIElement VideoView::build_side_() {
     const std::string list_name =
         (playlist.playlist_name && !playlist.playlist_name->empty()) ? *playlist.playlist_name
                                                                      : std::string("播放列表");
-    if (playlist.list_code && !playlist.list_code->empty()) {
-        Button list_link = text_link_button(list_name, 15.0 ,true ,false);
-        on_click(list_link, [weak, code = *playlist.list_code, name = list_name]() {
-            if (auto self = weak.lock()) {
-                if (self->alive_.load()) host().open_playlist(code, name);
-            }
-        });
-        header.Children().Append(list_link);
-    } else {
-        TextBlock list_label = wrapped(list_name, 15.0, true, false);
-        list_label.MaxLines(2);
-        list_label.TextTrimming(TextTrimming::CharacterEllipsis);
-        header.Children().Append(list_label);
-    }
-
     std::string artist_name;
     std::optional<std::string> artist_id;
     if (video_.artist) {
@@ -3832,11 +3820,58 @@ UIElement VideoView::build_side_() {
         if (video_.artist->user_id && !video_.artist->user_id->empty()) artist_id = video_.artist->user_id;
     }
     if (artist_name.empty()) artist_name = "未知作者";
+
+    std::string title_label = playlist.title_label.value_or("");
+    if (title_label == "社團") title_label = "社团";
+    Grid title_row;
+    title_row.ColumnSpacing(4.0);
+    title_row.ColumnDefinitions().Append(col_def(GridLength{0, GridUnitType::Auto}));
+    title_row.ColumnDefinitions().Append(col_def(GridLength{1, GridUnitType::Star}));
+    if (!title_label.empty()) {
+        TextBlock label = text(title_label, 12.0, false, false);
+        label.Foreground(brush(0xAAAAAA));
+        label.VerticalAlignment(VerticalAlignment::Top);
+        label.Margin(Thickness{0, 2, 0, 0});
+        title_row.Children().Append(label);
+    }
+    Button title_link{nullptr};
+    if (playlist.list_code && !playlist.list_code->empty()) {
+        title_link = text_link_button(list_name, 15.0, true, false);
+        on_click(title_link, [weak, code = *playlist.list_code, name = list_name]() {
+            if (auto self = weak.lock()) {
+                if (self->alive_.load()) host().open_playlist(code, name);
+            }
+        });
+    } else if (artist_id) {
+        title_link = text_link_button(list_name, 15.0, true, false);
+        on_click(title_link, [weak, id = *artist_id]() {
+            if (auto self = weak.lock()) {
+                if (self->alive_.load()) host().open_user(id);
+            }
+        });
+    }
+    if (title_link) {
+        title_link.HorizontalAlignment(HorizontalAlignment::Stretch);
+        if (TextBlock title_text = title_link.Content().try_as<TextBlock>()) {
+            title_text.MaxLines(2);
+            title_text.TextTrimming(TextTrimming::CharacterEllipsis);
+        }
+        Grid::SetColumn(title_link, 1);
+        title_row.Children().Append(title_link);
+    } else {
+        TextBlock list_label = wrapped(list_name, 15.0, true, false);
+        list_label.MaxLines(2);
+        list_label.TextTrimming(TextTrimming::CharacterEllipsis);
+        Grid::SetColumn(list_label, 1);
+        title_row.Children().Append(list_label);
+    }
+    header.Children().Append(title_row);
+
     StackPanel byline;
     byline.Orientation(Orientation::Horizontal);
     byline.Spacing(0);
     if (artist_id) {
-        Button artist_link = text_link_button(artist_name, 13.0, false ,false);
+        Button artist_link = text_link_button(artist_name, 13.0, false ,true , true);
         on_click(artist_link, [weak, id = *artist_id]() {
             if (auto self = weak.lock()) {
                 if (self->alive_.load()) host().open_user(id);

@@ -210,7 +210,7 @@ std::string video_fixture() {
 <div class="playlist-checkbox-wrapper"><span>My List A</span><input id="listA" type="checkbox" checked></div>
 <div class="playlist-checkbox-wrapper"><span>My List B</span><input id="listB" type="checkbox"></div>
 <div class="video-playlist-wrapper">
-  <div id="playlist-top-block"><h4><a href="/playlist?list=pl1">Playlist Name</a></h4></div>
+  <div id="playlist-top-block"><h4><span style="font-size: 12px; color: #aaa; font-weight: normal; margin-right: 4px;"> 系列 </span><a href="/playlist?list=pl1">Playlist Name</a></h4></div>
   <div id="playlist-scroll">
     <div class="playlist-hover-wrap videos-scroll" data-href="/watch?v=8001">
       <div class="thumb-container"><img class="main-thumb" src="/img/8001.jpg"><div class="duration">10:00</div><div class="stat-item">4.8</div><div class="stat-item">5K views</div></div>
@@ -564,6 +564,7 @@ TEST(parse_video_extracts_full_detail) {
     if (video.playlist) {
         const Playlist& playlist = *video.playlist;
         CHECK_EQ(playlist.playlist_name, Opt("Playlist Name"));
+        CHECK_EQ(playlist.title_label, Opt("系列"));
         CHECK_EQ(playlist.list_code, Opt("pl1"));
         CHECK_EQ(playlist.video.size(), size_t(2));
         if (!playlist.video.empty()) {

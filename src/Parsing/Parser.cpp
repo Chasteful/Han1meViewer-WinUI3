@@ -1226,6 +1226,14 @@ std::optional<Playlist> parse_playlist(El* body, const std::string& base) {
     Playlist playlist;
     const bool is_new_layout = has_class(children[0], "playlist-hover-wrap");
     if (is_new_layout) {
+        if (El* heading = select_first(wrapper, "#playlist-top-block h4")) {
+            // The label is a plain span without a class: "系列" or "社团".
+            for (El* child : child_elements(heading)) {
+                if (node_name(child) != "span") continue;
+                playlist.title_label = non_blank(text_of(child));
+                if (playlist.title_label) break;
+            }
+        }
         if (El* name_el = select_first(wrapper, "#playlist-top-block h4 a")) {
             std::string name = text_of(name_el);
             if (!name.empty()) playlist.playlist_name = name;
