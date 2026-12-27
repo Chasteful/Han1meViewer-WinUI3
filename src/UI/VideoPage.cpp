@@ -1322,7 +1322,67 @@ void VideoView::build_player_ui_() {
     progress_slider_.Maximum(1.0);
     progress_slider_.StepFrequency(0.001);
     progress_slider_.IsThumbToolTipEnabled(false);
+    progress_slider_.Margin(Thickness{2, 0, 2, 0});
     progress_slider_.Height(24);
+    progress_slider_.Loaded([slider = progress_slider_](IInspectable const&, RoutedEventArgs const&) {
+        using winrt::Microsoft::UI::Xaml::Controls::Primitives::Thumb;
+        auto find_thumb = [](auto&& self, winrt::Microsoft::UI::Xaml::DependencyObject const& node) -> Thumb {
+            try {
+                const int count = winrt::Microsoft::UI::Xaml::Media::VisualTreeHelper::GetChildrenCount(node);
+                for (int i = 0; i < count; ++i) {
+                    auto child = winrt::Microsoft::UI::Xaml::Media::VisualTreeHelper::GetChild(node, i);
+                    if (auto thumb = child.try_as<Thumb>()) return thumb;
+                    if (auto found = self(self, child)) return found;
+                }
+            } catch (...) {
+            }
+            return nullptr;
+        };
+        auto thumb = find_thumb(find_thumb, slider);
+        if (!thumb) return;
+        try {
+            static const wchar_t kThumbTemplate[] = LR"XAML(
+<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 TargetType="Thumb">
+    <Grid Background="Transparent">
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="CommonStates">
+                <VisualState x:Name="Normal">
+                    <Storyboard>
+                        <DoubleAnimation Storyboard.TargetName="SliderInnerThumb" Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.ScaleX)" To="0.86" Duration="0:0:0.1" />
+                        <DoubleAnimation Storyboard.TargetName="SliderInnerThumb" Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.ScaleY)" To="0.86" Duration="0:0:0.1" />
+                    </Storyboard>
+                </VisualState>
+                <VisualState x:Name="PointerOver">
+                    <Storyboard>
+                        <DoubleAnimation Storyboard.TargetName="SliderInnerThumb" Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.ScaleX)" To="1.167" Duration="0:0:0.1" />
+                        <DoubleAnimation Storyboard.TargetName="SliderInnerThumb" Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.ScaleY)" To="1.167" Duration="0:0:0.1" />
+                    </Storyboard>
+                </VisualState>
+                <VisualState x:Name="Pressed">
+                    <Storyboard>
+                        <DoubleAnimation Storyboard.TargetName="SliderInnerThumb" Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.ScaleX)" To="0.71" Duration="0:0:0.1" />
+                        <DoubleAnimation Storyboard.TargetName="SliderInnerThumb" Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.ScaleY)" To="0.71" Duration="0:0:0.1" />
+                    </Storyboard>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+        <Border Background="{ThemeResource SliderOuterThumbBackground}" CornerRadius="11" />
+        <Ellipse x:Name="SliderInnerThumb" Width="12" Height="12"
+                 Fill="{TemplateBinding Background}" RenderTransformOrigin="0.5,0.5">
+            <Ellipse.RenderTransform>
+                <CompositeTransform />
+            </Ellipse.RenderTransform>
+        </Ellipse>
+    </Grid>
+</ControlTemplate>)XAML";
+            thumb.Template(winrt::Microsoft::UI::Xaml::Markup::XamlReader::Load(winrt::hstring(kThumbTemplate)).as<ControlTemplate>());
+            thumb.Width(22.0);
+            thumb.Height(22.0);
+        } catch (...) {
+        }
+    });
     progress_slider_.ValueChanged([weak](IInspectable const&, winrt::Microsoft::UI::Xaml::Controls::Primitives::RangeBaseValueChangedEventArgs const& args) {
         if (auto self = weak.lock()) {
             if (!self->alive_.load() || self->suppress_progress_) return;
@@ -1375,7 +1435,7 @@ void VideoView::build_player_ui_() {
     Grid bottom_root;
     // Leave a little air between the progress thumb and the transport buttons so the
     // thumb is never visually cut off by the row underneath.
-    bottom_root.RowSpacing(8.0);
+    bottom_root.RowSpacing(4.0);
     bottom_root.RowDefinitions().Append(row_def(GridLength{0, GridUnitType::Auto}));
     bottom_root.RowDefinitions().Append(row_def(GridLength{0, GridUnitType::Auto}));
     bottom_root.Children().Append(progress_slider_);
