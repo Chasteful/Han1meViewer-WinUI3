@@ -559,9 +559,6 @@ void LibraryView::build_header_() {
     StackPanel titles;
     titles.Spacing(2);
     titles.Margin(Thickness{0, 0, 0, 0});
-    TextBlock eyebrow = text("Library", 12.5, true, false);
-    eyebrow.Foreground(brush(pal.accent));
-    titles.Children().Append(eyebrow);
     titles.Children().Append(heading(library_tab_title(tab_), 30.0));
     titles.Children().Append(paragraph(library_tab_subtitle(tab_), 13.0, true));
     top.Children().Append(titles);
@@ -2080,9 +2077,6 @@ SettingsView::SettingsView() {
     header.Spacing(4);
     header.VerticalAlignment(VerticalAlignment::Center);
     header.Margin(Thickness{0, 0, 0, 0});
-    TextBlock eyebrow = text("Settings", 12.5, true, false);
-    eyebrow.Foreground(brush(pal.accent));
-    header.Children().Append(eyebrow);
     header.Children().Append(heading("设置", 30.0));
     header.Children().Append(paragraph("站点、主题与播放偏好。修改后点击「保存设置」生效。", 13.0, true));
     Grid::SetColumn(header, 0);

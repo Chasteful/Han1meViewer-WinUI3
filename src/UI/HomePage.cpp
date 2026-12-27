@@ -690,10 +690,6 @@ private:
         StackPanel titles;
         titles.Spacing(2);
 
-        TextBlock eyebrow = text("Home", 12.5, true, false);
-        eyebrow.Foreground(brush(palette().accent));
-        titles.Children().Append(eyebrow);
-
         TextBlock heading_text = text("发现作品", 28, true, false);
         heading_text.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
         heading_text.TextWrapping(TextWrapping::Wrap);
