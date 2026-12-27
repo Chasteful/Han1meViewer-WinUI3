@@ -351,6 +351,125 @@ Button make_video_card(const HanimeInfo& item, bool show_duration_badge, double 
     return build_video_card(item, show_duration_badge, card_width, false).card;
 }
 
+Button build_playlist_card(const PlaylistSummary& playlist, double card_width, bool fluid) {
+    const auto pal = palette();
+    const double inner_width = std::max(80.0, card_width - 14.0);
+    const double cover_height = std::max(96.0, std::min(184.0, std::round(inner_width * 0.5625)));
+
+    StackPanel body;
+    body.Spacing(6.0);
+    body.Padding(Thickness{7, 7, 7, 9});
+
+    Grid cover_host;
+    Border cover = round_image(playlist.cover_url.value_or(std::string{}), inner_width, cover_height, 5.5);
+    if (fluid) {
+        cover.Width(std::numeric_limits<double>::quiet_NaN());
+        cover.HorizontalAlignment(HorizontalAlignment::Stretch);
+        if (Image image = cover.Child().try_as<Image>()) {
+            image.Width(std::numeric_limits<double>::quiet_NaN());
+            image.Height(std::numeric_limits<double>::quiet_NaN());
+            image.HorizontalAlignment(HorizontalAlignment::Stretch);
+            image.VerticalAlignment(VerticalAlignment::Stretch);
+        }
+        if (RectangleGeometry clip = cover.Clip().try_as<RectangleGeometry>()) {
+            cover.SizeChanged([clip](winrt::Windows::Foundation::IInspectable const&,
+                                     SizeChangedEventArgs const& args) {
+                const double w = args.NewSize().Width;
+                const double h = args.NewSize().Height;
+                if (w > 0.0 && h > 0.0) {
+                    clip.Rect(winrt::Windows::Foundation::Rect{0.0f, 0.0f, static_cast<float>(w),
+                                                               static_cast<float>(h)});
+                }
+            });
+        }
+    }
+    cover_host.Children().Append(cover);
+
+    Border play_circle;
+    play_circle.Width(46.0);
+    play_circle.Height(46.0);
+    play_circle.CornerRadius(CornerRadius{23, 23, 23, 23});
+    play_circle.Background(brush(0x000000, 0.50));
+    play_circle.HorizontalAlignment(HorizontalAlignment::Center);
+    play_circle.VerticalAlignment(VerticalAlignment::Center);
+    play_circle.IsHitTestVisible(false);
+    FontIcon play_glyph;
+    play_glyph.Glyph(glyph(0xE05F));  // Material Symbols Outlined: playlist_play
+    play_glyph.FontFamily(FontFamily{
+        L"ms-appx:///assets/fonts/MaterialSymbolsOutlined.ttf#Material Symbols Outlined"});
+    play_glyph.FontSize(27.0);
+    play_glyph.Foreground(brush(0xFFFFFF));
+    play_glyph.HorizontalAlignment(HorizontalAlignment::Center);
+    play_glyph.VerticalAlignment(VerticalAlignment::Center);
+    play_circle.Child(play_glyph);
+    cover_host.Children().Append(play_circle);
+
+    Border count_badge;
+    count_badge.Background(brush(0x000000, 0.50));
+    count_badge.CornerRadius(CornerRadius{4, 4, 4, 4});
+    count_badge.Padding(Thickness{5, 1.5, 5, 2.5});
+    count_badge.HorizontalAlignment(HorizontalAlignment::Right);
+    count_badge.VerticalAlignment(VerticalAlignment::Bottom);
+    count_badge.Margin(Thickness{0, 0, 5, 5});
+    count_badge.IsHitTestVisible(false);
+    const std::string count_label =
+        (playlist.total >= 0 ? format_count(playlist.total) : std::string("0")) + " 个视频";
+    TextBlock count_text = text(count_label, 10.5, true, false);
+    count_text.Foreground(brush(0xFFFFFF));
+    count_badge.Child(count_text);
+    cover_host.Children().Append(count_badge);
+    body.Children().Append(cover_host);
+
+    TextBlock title;
+    title.Text(hs(playlist.title.empty() ? std::string("未命名播放清单") : playlist.title));
+    title.TextWrapping(TextWrapping::Wrap);
+    title.MaxLines(2);
+    title.TextTrimming(TextTrimming::CharacterEllipsis);
+    title.FontSize(13.0);
+    title.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
+    title.Foreground(brush(pal.text));
+    title.LineHeight(18.5);
+    title.Height(37.0);
+    body.Children().Append(title);
+
+    std::string credits;
+    auto add_credit = [&credits](const std::optional<std::string>& value) {
+        if (!value || value->empty()) return;
+        if (!credits.empty()) credits += " \xC2\xB7 ";
+        credits += *value;
+    };
+    add_credit(playlist.current_artist);
+    add_credit(playlist.upload_time);
+    TextBlock byline = text(credits, 11.5, false, true);
+    byline.TextWrapping(TextWrapping::NoWrap);
+    byline.TextTrimming(TextTrimming::CharacterEllipsis);
+    body.Children().Append(byline);
+
+    Button card_button;
+    card_button.Content(body);
+    if (!fluid) card_button.Width(card_width);
+    card_button.MinWidth(0);
+    card_button.MinHeight(0);
+    card_button.Padding(Thickness{0, 0, 0, 0});
+    card_button.HorizontalAlignment(fluid ? HorizontalAlignment::Stretch : HorizontalAlignment::Left);
+    card_button.VerticalAlignment(VerticalAlignment::Top);
+    card_button.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+    card_button.VerticalContentAlignment(VerticalAlignment::Top);
+    card_button.Background(brush(pal.card));
+    card_button.BorderBrush(brush(pal.border));
+    card_button.BorderThickness(Thickness{1, 1, 1, 1});
+    card_button.CornerRadius(CornerRadius{8, 8, 8, 8});
+    auto res = card_button.Resources();
+    res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(pal.card_hover));
+    res.Insert(box_value(L"ButtonBackgroundPressed"), brush(pal.card_pressed));
+    res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(pal.border));
+    res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(pal.border));
+    const std::string code = playlist.list_code;
+    const std::string title_text = playlist.title;
+    on_click(card_button, [code, title_text]() { host().open_playlist(code, title_text); });
+    return card_button;
+}
+
 Button build_video_list_card(const HanimeInfo& item, double cover_width) {
     auto const pal = palette();
     const double cover_height = std::round(cover_width * 0.5625);

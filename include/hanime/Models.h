@@ -178,6 +178,8 @@ struct PlaylistSummary {
     std::string title;
     int64_t total = 0;
     std::optional<std::string> cover_url;
+    std::optional<std::string> current_artist;
+    std::optional<std::string> upload_time;
 };
 
 struct PlaylistsResult {
@@ -198,7 +200,10 @@ struct UserAccount {
     bool email_editable = false;
 };
 
-// Public uploader homepage (`/user/<id>/uploaded`).
+enum class UserSection { Home, Videos, Playlists };
+enum class UserSort { Latest, Popular, Oldest };
+
+// Public uploader homepage (`/user/<id>` and its 视频 / 播放清单 tabs).
 struct UserPage {
     std::string user_id;
     std::string name;
@@ -206,6 +211,13 @@ struct UserPage {
     int64_t subscriber_count = 0;
     int64_t video_count = 0;
     std::vector<HanimeInfo> videos;
+    std::vector<PlaylistSummary> playlists;
+    std::optional<std::string> csrf_token;
+    // `#user-subscribe-form` is rendered on the public profile pages; the site writes the
+    // subscription state back into this hidden field when the visitor is signed in.
+    std::optional<std::string> subscribe_artist_id;
+    bool can_subscribe = false;
+    bool is_subscribed = false;
     uint32_t total_pages = 0;
     uint32_t page = 0;
 };

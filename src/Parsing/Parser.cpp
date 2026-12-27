@@ -1573,10 +1573,21 @@ PlaylistsResult parse_playlist_summaries(const std::string& html, const std::str
     El* body = doc.root();
     PlaylistsResult result;
     result.csrf_token = first_input_value(body, "input[name=_token]");
+    // The home tab now renders playlist previews with the same `horizontal-card` markup as
+    // video cards (and no longer wraps them in `user-tab-item-wrapper`), while the 播放清單
+    // tab still wraps each card in that container. Collect the cards from both shapes.
+    std::vector<El*> cards;
+    for (El* card : select_by_class(body, "horizontal-card")) cards.push_back(card);
     for (El* wrapper : select_by_class(body, "user-tab-item-wrapper")) {
+        if (select_first(wrapper, "div[class=horizontal-card]") == nullptr) cards.push_back(wrapper);
+    }
+    for (El* wrapper : cards) {
         El* link = select_first(wrapper, "a[class=video-link]");
+        if (link == nullptr) link = select_first(wrapper, "a");
         if (link == nullptr) continue;
         const std::string resolved = abs_attr(link, "href", base);
+        // Skip video cards; only playlist links carry a list code.
+        if (resolved.find("/playlist") == std::string::npos) continue;
         std::optional<std::string> list_code;
         if (parse_url(resolved).valid) {
             list_code = url_query_param(resolved, "list");
@@ -1602,6 +1613,17 @@ PlaylistsResult parse_playlist_summaries(const std::string& html, const std::str
         if (El* img = select_first(wrapper, "img[class=main-thumb]")) {
             std::string cover = abs_attr(img, "src", base);
             if (!cover.empty()) summary.cover_url = cover;
+        }
+        if (El* subtitle = select_first(wrapper, "div.subtitle")) {
+            if (El* artist = select_first(subtitle, "a")) {
+                const std::string value = trim(text_of(artist));
+                if (!value.empty()) summary.current_artist = value;
+            }
+            if (El* time = select_first(subtitle, "span.subtitle-time, span")) {
+                std::string value = trim(text_of(time));
+                if (value.rfind("\xE2\x80\xA2", 0) == 0) value = trim(value.substr(3));
+                if (!value.empty()) summary.upload_time = value;
+            }
         }
         result.playlists.push_back(std::move(summary));
     }
@@ -1717,6 +1739,33 @@ UserPage parse_user_page(const std::string& html, const std::string& base, uint3
         result.video_count = values.size() > 1 ? values[1] : 0;
     }
     result.videos = extract_normal_cards(body, "div[class^=horizontal-card]", base);
+    // Playlist summaries share the same page (home tab and the 播放清单 tab).
+    result.playlists = parse_playlist_summaries(html, base).playlists;
+    if (El* meta = select_first(body, "meta[name=csrf-token]")) {
+        if (auto content = attr(meta, "content")) {
+            if (!content->empty()) result.csrf_token = *content;
+        }
+    }
+    if (El* form = select_first(body, "#user-subscribe-form")) {
+        result.can_subscribe = true;
+        const auto input_value = [form](const char* selector) -> std::optional<std::string> {
+            if (El* input = select_first(form, selector)) {
+                if (auto value = attr(input, "value")) {
+                    const std::string trimmed = trim(*value);
+                    if (!trimmed.empty()) return trimmed;
+                }
+            }
+            return std::nullopt;
+        };
+        result.subscribe_artist_id = input_value("input[name=subscribe-artist-id]");
+        if (!result.csrf_token) result.csrf_token = input_value("input[name=_token]");
+        result.is_subscribed = input_value("input[name=subscribe-status]").value_or("") == "1";
+        if (El* button = select_first(form, "#user-subscribe-btn")) {
+            const std::string label = text_of(button);
+            if (label.find("已") != std::string::npos) result.is_subscribed = true;
+        }
+    }
+    if (!result.csrf_token) result.csrf_token = first_input_value(body, "input[name=_token]");
     result.total_pages = parse_list_max_page(body);
     if (result.total_pages < page) result.total_pages = page;
     if (result.total_pages == 0) result.total_pages = 1;

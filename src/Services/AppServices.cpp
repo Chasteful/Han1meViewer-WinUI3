@@ -939,7 +939,8 @@ HanimeVideo AppServices::get_video(const std::string& video_code) {
     return parser::parse_video(page.html, page.final_url);
 }
 
-UserPage AppServices::get_user(const std::string& user_id, uint32_t page) {
+UserPage AppServices::get_user(const std::string& user_id, uint32_t page, UserSection section,
+                               UserSort sort) {
     std::lock_guard<std::recursive_mutex> lock(impl_->mu);
     Impl& d = *impl_;
 
@@ -958,7 +959,22 @@ UserPage AppServices::get_user(const std::string& user_id, uint32_t page) {
         throw AppError::invalid("无效的用户 ID。");
     }
     const uint32_t page_number = std::max<uint32_t>(1, page);
-    std::string url = join_url(d.base_url, "user/" + id + "/uploaded");
+    std::string path = "user/" + id;
+    std::string sort_key = "latest";
+    if (sort == UserSort::Popular) {
+        sort_key = "popular";
+    } else if (sort == UserSort::Oldest) {
+        sort_key = "oldest";
+    }
+    if (section == UserSection::Videos) {
+        path += "/uploaded";
+    } else if (section == UserSection::Playlists) {
+        path += "/playlists";
+    }
+    std::string url = join_url(d.base_url, path);
+    if (section != UserSection::Home) {
+        url = svc::append_query(std::move(url), "sort", sort_key);
+    }
     url = svc::append_query(std::move(url), "page", std::to_string(page_number));
     const Impl::Page result = d.fetch_html(url);
     if (svc::is_login_url(result.final_url)) throw AppError::auth("请先登录后再查看该用户主页。");

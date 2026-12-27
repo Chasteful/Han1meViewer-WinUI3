@@ -58,7 +58,9 @@ public:
                                       const std::string& genre = {},
                                       const std::string& sort = {});
     HanimeVideo get_video(const std::string& video_code);
-    UserPage get_user(const std::string& user_id, uint32_t page = 1);
+    UserPage get_user(const std::string& user_id, uint32_t page = 1,
+                      UserSection section = UserSection::Home,
+                      UserSort sort = UserSort::Latest);
     SearchOptions get_search_options();
 
     // --- lists / account ----------------------------------------------------

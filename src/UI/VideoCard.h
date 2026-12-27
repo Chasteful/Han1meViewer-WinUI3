@@ -57,6 +57,13 @@ winrt::Microsoft::UI::Xaml::Controls::Button make_video_card(const HanimeInfo& i
 winrt::Microsoft::UI::Xaml::Controls::Button build_video_list_card(const HanimeInfo& item,
                                                                    double cover_width);
 
+// Playlist ("播放清单") card used on uploader homepages. It shares the normal video card frame,
+// but the cover shows the Material Symbols Outlined `playlist_play` glyph in a translucent
+// circle and the bottom-right badge only reports how many videos the list contains. No duration,
+// like rate or view count is shown.
+winrt::Microsoft::UI::Xaml::Controls::Button build_playlist_card(
+    const PlaylistSummary& playlist, double card_width, bool fluid);
+
 // Full-cover centered "正在播放" label used by video cards and the series list.
 winrt::Microsoft::UI::Xaml::Controls::Border video_playing_overlay(double corner_radius = 6.0);
 
