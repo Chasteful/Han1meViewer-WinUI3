@@ -16,7 +16,6 @@
 #include <winrt/Windows.Media.Core.h>
 #include <winrt/Windows.Media.Playback.h>
 #include <winrt/Windows.ApplicationModel.DataTransfer.h>
-#include <winrt/Microsoft.UI.Xaml.Hosting.h>
 
 #include <algorithm>
 #include <atomic>
@@ -59,8 +58,20 @@ namespace {
 
 constexpr double kVideoMaxWidth = 1360.0;
 constexpr double kVideoSideMargin = 28.0;
-constexpr double kVideoSideWidth = 320.0;
-constexpr double kNarrowBreakpoint = 1100.0;
+constexpr double kVideoSideWidth = 400.0;
+constexpr double kVideoRailGap = 24.0;
+// Gutter that keeps the episode cards clear of the playlist's vertical scrollbar. The list
+// spans the whole panel width so the scrollbar sits on the panel's right edge; the cards
+// reserve this much space on their right instead of running underneath it.
+constexpr double kSideListScrollbarGutter = 16.0;
+// Reserved inside the page content so the window-level vertical scrollbar never covers
+// the video surface or the text below it.
+constexpr double kVideoScrollGutter = 20.0;
+constexpr double kVideoMainMinWidth = 360.0;
+// The series rail stays docked on the right whenever both columns fit. Below this page width
+// the rail is hidden so the player and comments keep a usable minimum width.
+constexpr double kVideoSeriesMinPageWidth =
+    kVideoSideWidth + kVideoRailGap + kVideoScrollGutter + kVideoMainMinWidth;
 
 ColumnDefinition col_def(GridLength width) {
     ColumnDefinition c;
@@ -702,9 +713,6 @@ private:
     void ensure_timer_();
     void apply_layout_(double width);
     void layout_related_(double main_width);
-    void update_side_viewport_();
-    void update_sticky_side_();
-    void reset_sticky_side_();
     void load_detail_();
     void on_detail_loaded_(HanimeVideo v, Settings st);
     void on_detail_error_(const std::string& message);
@@ -865,6 +873,14 @@ private:
     TextBlock resume_text_{nullptr};
 
     Grid root_{nullptr};
+    // page_layout_ is the scrolling content: its left column holds the player and comments,
+    // while its right column only reserves the space for the docked series rail. The rail
+    // itself lives in page_side_host_, a sibling of page_scroll_ overlaid on the right.
+    // page_scroll_ therefore still spans the whole window and keeps its scrollbar at the far
+    // right edge instead of running alongside the video title at the end of the left column.
+    Grid page_layout_{nullptr};
+    ColumnDefinition page_side_col_{nullptr};
+    Grid page_side_host_{nullptr};
     ScrollViewer page_scroll_{nullptr};
     StackPanel page_panel_{nullptr};
     Border player_border_{nullptr};
@@ -873,28 +889,14 @@ private:
     StackPanel media_overlay_error_{nullptr};
     TextBlock media_error_text_{nullptr};
     Button media_retry_button_{nullptr};
-    Grid body_grid_{nullptr};
-    ColumnDefinition body_side_col_{nullptr};
-    StackPanel main_col_{nullptr};
-    // The series panel lives in a fixed-height Grid: the header takes an Auto row and the
-    // episode ScrollViewer a Star row, so it always receives a finite viewport height and
-    // scrolls internally instead of growing past the window.
+    // The series rail fills the fixed right column: the header takes an Auto row and the episode
+    // ScrollViewer a Star row, so a long list scrolls inside the rail, not with the page.
     Grid side_col_{nullptr};
     Border side_frame_{nullptr};
     ScrollViewer side_list_{nullptr};
-    // Sticky sidebar: it stays inside the page ScrollViewer and only receives a vertical
-    // Translation while it is pinned. The Translation is driven by a composition expression
-    // on the ScrollViewer's manipulation Translation, so it is applied in the same frame as
-    // the scroll instead of lagging behind a UI-thread TranslateTransform update.
-    TranslateTransform sticky_side_transform_{nullptr};
-    winrt::Microsoft::UI::Composition::Visual side_visual_{nullptr};
-    winrt::Microsoft::UI::Composition::CompositionPropertySet scroll_manip_{nullptr};
-    winrt::Microsoft::UI::Composition::ExpressionAnimation sticky_expr_{nullptr};
-    double sticky_pin_offset_ = -1.0;
     TextBlock version_label_{nullptr};
     ComboBox version_box_{nullptr};
     ComboBox quality_box_{nullptr};
-    bool narrow_mode_applied_ = false;
     double player_height_ = 460.0;
 
     // Custom player chrome (kept as members so state survives retries and mode changes).
@@ -1104,6 +1106,9 @@ void VideoView::OnNavigatedFrom() {
             }
             player_in_root_ = false;
             if (page_scroll_) page_scroll_.Visibility(Visibility::Visible);
+            if (page_side_host_) {
+                page_side_host_.Visibility(has_side_panel_ ? Visibility::Visible : Visibility::Collapsed);
+            }
         } catch (...) {
         }
     }
@@ -1164,50 +1169,50 @@ void VideoView::build_shell_() {
     root_ = Grid{};
     root_.Background(brush(pal.bg));
 
+    page_layout_ = Grid{};
+    page_layout_.HorizontalAlignment(HorizontalAlignment::Center);
+    page_layout_.VerticalAlignment(VerticalAlignment::Top);
+    page_layout_.MaxWidth(kVideoMaxWidth);
+    page_layout_.Width(1100.0);
+    page_layout_.Margin(Thickness{0, 22, 0, 22});
+    page_layout_.Padding(Thickness{0, 0, kVideoScrollGutter, 0});
+    page_layout_.ColumnDefinitions().Append(col_def(GridLength{1, GridUnitType::Star}));
+    page_side_col_ = col_def(GridLength{0, GridUnitType::Pixel});
+    page_layout_.ColumnDefinitions().Append(page_side_col_);
+
     page_panel_ = StackPanel{};
     page_panel_.Spacing(18.0);
-    page_panel_.Margin(Thickness{0, 22, 0, 44});
-    page_panel_.MaxWidth(kVideoMaxWidth);
-    page_panel_.HorizontalAlignment(HorizontalAlignment::Center);
-    page_panel_.Width(1100.0);
+    page_panel_.Margin(Thickness{0, 0, 0, 22});
+    page_panel_.HorizontalAlignment(HorizontalAlignment::Stretch);
 
     page_scroll_ = ScrollViewer{};
     page_scroll_.HorizontalScrollBarVisibility(ScrollBarVisibility::Disabled);
     page_scroll_.HorizontalScrollMode(ScrollMode::Disabled);
     page_scroll_.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
     page_scroll_.VerticalScrollMode(ScrollMode::Auto);
-    page_scroll_.Content(page_panel_);
+    page_scroll_.HorizontalAlignment(HorizontalAlignment::Stretch);
+    page_scroll_.VerticalAlignment(VerticalAlignment::Stretch);
+    Grid::SetColumn(page_panel_, 0);
+    page_layout_.Children().Append(page_panel_);
+    page_scroll_.Content(page_layout_);
+
+    // The docked rail is a sibling of the ScrollViewer, not part of its content. It mirrors
+    // page_layout_'s centered width and right gutter so the rail lines up with the reserved
+    // column while the page scrollbar stays at the window edge.
+    page_side_host_ = Grid{};
+    page_side_host_.HorizontalAlignment(HorizontalAlignment::Center);
+    page_side_host_.VerticalAlignment(VerticalAlignment::Stretch);
+    page_side_host_.Width(1100.0);
+    page_side_host_.MaxWidth(kVideoMaxWidth);
+    page_side_host_.Margin(Thickness{0, 22, 0, 22});
+    page_side_host_.Padding(Thickness{0, 0, kVideoScrollGutter, 0});
+
     root_.Children().Append(page_scroll_);
+    root_.Children().Append(page_side_host_);
 
     build_player_ui_();
 
     std::weak_ptr<VideoView> weak = weak_from_this();
-    root_.Loaded([weak](IInspectable const&, RoutedEventArgs const&) {
-        if (auto self = weak.lock()) {
-            if (!self->alive_.load()) return;
-            self->update_sticky_side_();
-        }
-    });
-    page_panel_.LayoutUpdated([weak](IInspectable const&, IInspectable const&) {
-        if (auto self = weak.lock()) {
-            if (self->alive_.load()) self->update_sticky_side_();
-        }
-    });
-    page_scroll_.ViewChanged(
-        [weak](IInspectable const&, ScrollViewerViewChangedEventArgs const&) {
-            if (auto self = weak.lock()) {
-                // With the composition expression in place no per-frame work is needed; this
-                // only keeps the Transform fallback alive if composition setup failed.
-                if (self->alive_.load() && !self->sticky_expr_) self->update_sticky_side_();
-            }
-        });
-    page_scroll_.SizeChanged([weak](IInspectable const&, SizeChangedEventArgs const&) {
-        if (auto self = weak.lock()) {
-            if (!self->alive_.load()) return;
-            self->update_side_viewport_();
-            self->update_sticky_side_();
-        }
-    });
     root_.SizeChanged([weak](IInspectable const&, SizeChangedEventArgs const& args) {
         if (auto self = weak.lock()) {
             if (self->alive_.load()) self->apply_layout_(args.NewSize().Width);
@@ -1668,16 +1673,35 @@ void VideoView::build_player_ui_() {
 void VideoView::apply_layout_(double width) {
     if (!root_) return;
     if (is_immersive_()) {
-        reset_sticky_side_();
         update_responsive_controls_(width > 0.0 ? width : root_.ActualWidth());
         return;
     }
-    const double page_width = std::min(std::max(width - 2.0 * kVideoSideMargin, 300.0), kVideoMaxWidth);
+    const double root_width = root_.ActualWidth() > 0.0 ? root_.ActualWidth() : width;
+    const double page_width =
+        std::min(std::max(root_width - 2.0 * kVideoSideMargin, 300.0), kVideoMaxWidth);
     try {
-        if (std::abs(page_panel_.Width() - page_width) > 1.0) page_panel_.Width(page_width);
+        if (std::abs(page_layout_.Width() - page_width) > 1.0) page_layout_.Width(page_width);
+        if (page_side_host_ && std::abs(page_side_host_.Width() - page_width) > 1.0) {
+            page_side_host_.Width(page_width);
+        }
     } catch (...) {
     }
-    double h = page_width * 9.0 / 16.0;
+
+    const bool show_side = has_side_panel_ && page_width >= kVideoSeriesMinPageWidth;
+    try {
+        if (page_side_col_) {
+            page_side_col_.Width(GridLength{show_side ? kVideoSideWidth : 0.0, GridUnitType::Pixel});
+        }
+        if (page_layout_) page_layout_.ColumnSpacing(show_side ? kVideoRailGap : 0.0);
+        if (side_col_) side_col_.Visibility(show_side ? Visibility::Visible : Visibility::Collapsed);
+        if (page_side_host_) page_side_host_.Visibility(show_side ? Visibility::Visible : Visibility::Collapsed);
+    } catch (...) {
+    }
+    const double main_width = std::max(
+        200.0, page_width - kVideoScrollGutter -
+                   (show_side ? kVideoSideWidth + kVideoRailGap : 0.0));
+
+    double h = main_width * 9.0 / 16.0;
     h = std::max(220.0, std::min(640.0, h));
     if (std::abs(h - player_height_) > 1.0) {
         player_height_ = h;
@@ -1687,40 +1711,10 @@ void VideoView::apply_layout_(double width) {
         } catch (...) {
         }
     }
-    if (body_grid_) {
-        const bool narrow = (root_.ActualWidth() > 0.0 ? root_.ActualWidth() : width) < kNarrowBreakpoint;
-        if (narrow != narrow_mode_applied_) {
-            narrow_mode_applied_ = narrow;
-            try {
-                if (narrow) {
-                    if (body_side_col_) body_side_col_.Width(GridLength{0, GridUnitType::Pixel});
-                    Grid::SetColumn(side_col_, 0);
-                    Grid::SetRow(side_col_, 1);
-                    Grid::SetColumn(main_col_, 0);
-                    Grid::SetRow(main_col_, 0);
-                    side_col_.Margin(Thickness{0, 8, 0, 0});
-                } else {
-                    if (body_side_col_) {
-                        body_side_col_.Width(GridLength{has_side_panel_ ? kVideoSideWidth : 0.0, GridUnitType::Pixel});
-                    }
-                    Grid::SetColumn(side_col_, 1);
-                    Grid::SetRow(side_col_, 0);
-                    Grid::SetColumn(main_col_, 0);
-                    Grid::SetRow(main_col_, 0);
-                    side_col_.Margin(Thickness{0, 0, 0, 0});
-                }
-            } catch (...) {
-            }
-        }
-        const double main_width = narrow ? page_width
-                                         : std::max(200.0, page_width - (has_side_panel_ ? kVideoSideWidth + 24.0 : 0.0));
-        if (tags_grid_ && !tag_chips_.empty()) layout_tags_(std::max(160.0, main_width - 2.0));
-        layout_related_(main_width);
-        update_side_viewport_();
-        update_picker_layout_();
-        update_sticky_side_();
-    }
-    update_responsive_controls_(page_width);
+    if (tags_grid_ && !tag_chips_.empty()) layout_tags_(std::max(160.0, main_width - 2.0));
+    layout_related_(main_width);
+    update_picker_layout_();
+    update_responsive_controls_(main_width);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1819,6 +1813,7 @@ void VideoView::update_immersive_ui_() {
                 player_in_root_ = true;
             }
             if (page_scroll_) page_scroll_.Visibility(Visibility::Collapsed);
+            if (page_side_host_) page_side_host_.Visibility(Visibility::Collapsed);
             player_border_.Height(std::numeric_limits<double>::quiet_NaN());
             player_border_.Margin(Thickness{0, 0, 0, 0});
             player_border_.CornerRadius(CornerRadius{0, 0, 0, 0});
@@ -1836,6 +1831,9 @@ void VideoView::update_immersive_ui_() {
                 player_in_root_ = false;
             }
             if (page_scroll_) page_scroll_.Visibility(Visibility::Visible);
+            if (page_side_host_) {
+                page_side_host_.Visibility(has_side_panel_ ? Visibility::Visible : Visibility::Collapsed);
+            }
             player_border_.Height(player_height_);
             player_border_.Margin(Thickness{0, 2, 0, 0});
             player_border_.CornerRadius(CornerRadius{12, 12, 12, 12});
@@ -2909,17 +2907,16 @@ void VideoView::ensure_timer_() {
 void VideoView::show_detail_loading_() {
     if (!page_panel_) return;
     page_panel_.Children().Clear();
-    body_grid_ = nullptr;
-    reset_sticky_side_();
-    sticky_expr_ = nullptr;
-    scroll_manip_ = nullptr;
-    side_visual_ = nullptr;
+    if (page_side_host_) page_side_host_.Children().Clear();
+    has_side_panel_ = false;
+    if (page_side_host_) page_side_host_.Visibility(Visibility::Collapsed);
+    if (page_side_col_) page_side_col_.Width(GridLength{0, GridUnitType::Pixel});
+    if (page_layout_) page_layout_.ColumnSpacing(0.0);
     side_col_ = nullptr;
     side_list_ = nullptr;
     side_frame_ = nullptr;
     related_panel_ = nullptr;
     related_cards_.clear();
-    main_col_ = nullptr;
     picker_host_ = nullptr;
     StackPanel box;
     box.HorizontalAlignment(HorizontalAlignment::Center);
@@ -2938,17 +2935,16 @@ void VideoView::show_detail_error_(const std::string& message) {
     if (!page_panel_) return;
     auto const pal = palette();
     page_panel_.Children().Clear();
-    body_grid_ = nullptr;
-    reset_sticky_side_();
-    sticky_expr_ = nullptr;
-    scroll_manip_ = nullptr;
-    side_visual_ = nullptr;
+    if (page_side_host_) page_side_host_.Children().Clear();
+    has_side_panel_ = false;
+    if (page_side_host_) page_side_host_.Visibility(Visibility::Collapsed);
+    if (page_side_col_) page_side_col_.Width(GridLength{0, GridUnitType::Pixel});
+    if (page_layout_) page_layout_.ColumnSpacing(0.0);
     side_col_ = nullptr;
     side_list_ = nullptr;
     side_frame_ = nullptr;
     related_panel_ = nullptr;
     related_cards_.clear();
-    main_col_ = nullptr;
     picker_host_ = nullptr;
     StackPanel box;
     box.HorizontalAlignment(HorizontalAlignment::Center);
@@ -3838,14 +3834,16 @@ void VideoView::start_download_(int source_index) {
 UIElement VideoView::build_side_() {
     auto weak = weak_from_this();
     side_col_ = Grid{};
-    side_col_.HorizontalAlignment(HorizontalAlignment::Stretch);
-    side_col_.VerticalAlignment(VerticalAlignment::Top);
+    side_col_.Width(kVideoSideWidth);
+    side_col_.HorizontalAlignment(HorizontalAlignment::Right);
+    side_col_.VerticalAlignment(VerticalAlignment::Stretch);
     side_frame_ = nullptr;
-    sticky_side_transform_ = TranslateTransform{};
-    side_col_.RenderTransform(sticky_side_transform_);
-    sticky_pin_offset_ = -1.0;
     side_list_ = nullptr;
     has_side_panel_ = false;
+    if (page_side_host_) {
+        page_side_host_.Children().Clear();
+        page_side_host_.Children().Append(side_col_);
+    }
 
     // The side column only carries the series playlist: the author and work-info blocks moved
     // into the main column and related videos live in the "相关推荐" tab next to the comments.
@@ -3872,9 +3870,12 @@ UIElement VideoView::build_side_() {
     frame.BorderBrush(brush(pal.border));
     frame.BorderThickness(Thickness{1, 1, 1, 1});
     frame.CornerRadius(CornerRadius{12, 12, 12, 12});
-    frame.Padding(Thickness{12, 14, 10, 12});
+    // No right padding: the ScrollViewer reaches the panel's right edge so its scrollbar is
+    // docked to the panel, not to the edge of the episode cards. The header keeps its right
+    // inset through its own margin below.
+    frame.Padding(Thickness{12, 14, 0, 12});
     frame.HorizontalAlignment(HorizontalAlignment::Stretch);
-    frame.VerticalAlignment(VerticalAlignment::Top);
+    frame.VerticalAlignment(VerticalAlignment::Stretch);
     side_frame_ = frame;
 
     Grid layout;
@@ -3883,7 +3884,7 @@ UIElement VideoView::build_side_() {
 
     StackPanel header;
     header.Spacing(4);
-    header.Margin(Thickness{0, 0, 2, 9});
+    header.Margin(Thickness{0, 0, 12, 9});
 
     const std::string list_name =
         (playlist.playlist_name && !playlist.playlist_name->empty()) ? *playlist.playlist_name
@@ -3944,7 +3945,9 @@ UIElement VideoView::build_side_() {
 
     StackPanel episodes;
     episodes.Spacing(7.0);
-    episodes.Margin(Thickness{0, 0, 2, 0});
+    // The overlay scrollbar paints over the ScrollViewer's right edge; keep the cards out of
+    // its way while the bar itself sits flush against the panel border.
+    episodes.Margin(Thickness{0, 0, kSideListScrollbarGutter, 0});
     for (const auto& item : playlist.video) {
         if (item.video_code.empty()) continue;
         const bool current = item.video_code == code_;
@@ -3963,16 +3966,6 @@ UIElement VideoView::build_side_() {
     frame.Child(layout);
     side_col_.Children().Append(frame);
     side_list_ = list;
-    side_col_.SizeChanged([weak](IInspectable const&, SizeChangedEventArgs const&) {
-        if (auto self = weak.lock()) {
-            if (self->alive_.load()) self->update_sticky_side_();
-        }
-    });
-    frame.SizeChanged([weak](IInspectable const&, SizeChangedEventArgs const&) {
-        if (auto self = weak.lock()) {
-            if (self->alive_.load()) self->update_sticky_side_();
-        }
-    });
     has_side_panel_ = true;
     return side_col_;
 }
@@ -4187,97 +4180,6 @@ void VideoView::layout_related_(double main_width) {
     }
 }
 
-void VideoView::reset_sticky_side_() {
-    sticky_pin_offset_ = -1.0;
-    try {
-        if (sticky_expr_) sticky_expr_.SetScalarParameter(L"StickyPinOffset", 10000000.0f);
-        if (sticky_side_transform_) sticky_side_transform_.Y(0.0);
-    } catch (...) {
-    }
-}
-
-void VideoView::update_side_viewport_() {
-    if (!side_col_) return;
-    try {
-        const bool constrain = has_side_panel_ && !narrow_mode_applied_ && !is_immersive_();
-        double viewport = page_scroll_ ? page_scroll_.ViewportHeight() : 0.0;
-        if (!(viewport > 0.0) && root_) viewport = root_.ActualHeight();
-        // The sticky panel sits page_panel_'s top margin below the viewport top, so subtract
-        // that inset: the panel never exceeds the window height and its bottom stays fully
-        // visible (including the inner scrollbar) once pinned.
-        const double top_inset = page_panel_ ? page_panel_.Margin().Top : 0.0;
-        const double target = (constrain && viewport > top_inset)
-                                  ? viewport - top_inset
-                                  : std::numeric_limits<double>::quiet_NaN();
-        // Cap the whole Grid (not the frame) at the visible viewport height: the Auto header
-        // row keeps its size and the Star ScrollViewer row gets the remaining finite height,
-        // so a long episode list scrolls inside the panel instead of growing past the window.
-        // A short list still shrinks to its content height.
-        const double current = side_col_.MaxHeight();
-        if (std::isnan(target)) {
-            if (!std::isnan(current)) side_col_.MaxHeight(target);
-        } else if (std::isnan(current) || std::abs(current - target) > 0.5) {
-            side_col_.MaxHeight(target);
-        }
-        if (!std::isnan(side_col_.Height())) side_col_.Height(std::numeric_limits<double>::quiet_NaN());
-    } catch (...) {
-    }
-}
-
-void VideoView::update_sticky_side_() {
-    if (!side_col_ || !side_frame_ || !body_grid_ || !page_panel_ || !page_scroll_) return;
-    const bool active = has_side_panel_ && !narrow_mode_applied_ && !is_immersive_() &&
-                        page_scroll_.Visibility() == Visibility::Visible;
-    if (!active) {
-        reset_sticky_side_();
-        return;
-    }
-    try {
-        // Set up the compositor expression once per side panel. The panel stays in its normal
-        // slot inside the page ScrollViewer; only while it is pinned does it receive a
-        // Translation equal to (scroll offset - offset at which its top reaches the viewport
-        // top). The expression reads the ScrollViewer's manipulation Translation, so the
-        // translation is produced on the compositor in the same frame as the scroll.
-        if (!sticky_expr_) {
-            using winrt::Microsoft::UI::Xaml::Hosting::ElementCompositionPreview;
-            ElementCompositionPreview::SetIsTranslationEnabled(side_col_, true);
-            side_visual_ = ElementCompositionPreview::GetElementVisual(side_col_);
-            auto compositor = side_visual_.Compositor();
-            scroll_manip_ = ElementCompositionPreview::GetScrollViewerManipulationPropertySet(page_scroll_);
-            auto expr = compositor.CreateExpressionAnimation(
-                L"Max(0, 0 - ScrollManip.Translation.Y - StickyPinOffset)");
-            expr.SetReferenceParameter(L"ScrollManip", scroll_manip_);
-            expr.SetScalarParameter(L"StickyPinOffset", 10000000.0f);
-            side_visual_.StartAnimation(L"Translation.Y", expr);
-            sticky_expr_ = expr;
-        }
-        // Offset of the body row relative to the page content. Once the page has scrolled
-        // this far the sidebar's natural viewport position has reached the page's top
-        // inset, which is where the zero-strength Translation holds it.
-        const double pin_offset = std::max(
-            0.0,
-            static_cast<double>(body_grid_.TransformToVisual(page_panel_)
-                                    .TransformPoint(winrt::Windows::Foundation::Point{0.0f, 0.0f})
-                                    .Y));
-        if (sticky_expr_) {
-            if (sticky_pin_offset_ < 0.0 || std::abs(sticky_pin_offset_ - pin_offset) > 0.25) {
-                sticky_pin_offset_ = pin_offset;
-                sticky_expr_.SetScalarParameter(L"StickyPinOffset", static_cast<float>(pin_offset));
-            }
-            if (sticky_side_transform_ && sticky_side_transform_.Y() != 0.0) {
-                sticky_side_transform_.Y(0.0);
-            }
-        } else if (sticky_side_transform_) {
-            sticky_pin_offset_ = pin_offset;
-            sticky_side_transform_.Y(std::max(0.0, page_scroll_.VerticalOffset() - pin_offset));
-        }
-    } catch (...) {
-        sticky_expr_ = nullptr;
-        scroll_manip_ = nullptr;
-        side_visual_ = nullptr;
-    }
-}
-
 void VideoView::set_info_tab_(bool related) {
     related_tab_active_ = related;
     try {
@@ -4298,23 +4200,18 @@ void VideoView::set_info_tab_(bool related) {
 
 UIElement VideoView::build_body_() {
     auto weak = weak_from_this();
-    body_grid_ = Grid{};
-    body_grid_.RowSpacing(18.0);
-    body_grid_.ColumnDefinitions().Append(col_def(GridLength{1, GridUnitType::Star}));
-    body_side_col_ = col_def(GridLength{kVideoSideWidth, GridUnitType::Pixel});
-    body_grid_.ColumnDefinitions().Append(body_side_col_);
-    body_grid_.RowDefinitions().Append(row_def(GridLength{0, GridUnitType::Auto}));
-    body_grid_.RowDefinitions().Append(row_def(GridLength{0, GridUnitType::Auto}));
-
-    main_col_ = StackPanel{};
-    main_col_.Spacing(16.0);
+    // Everything here scrolls with page_scroll_. The series rail is a sibling of the
+    // ScrollViewer in page_layout_, so it never shares this scrolling content.
+    StackPanel main;
+    main.Spacing(16.0);
+    main.HorizontalAlignment(HorizontalAlignment::Stretch);
 
     // Keep the video full-width above the body. These controls stay in the main column
-    // even when the side column stacks underneath on a narrow window.
+    // and keep their natural width whenever the docked series rail is hidden.
     StackPanel header;
     header.Spacing(10.0);
     header.Children().Append(build_title_());
-    main_col_.Children().Append(header);
+    main.Children().Append(header);
 
     picker_host_ = StackPanel{};
     picker_host_.Spacing(10.0);
@@ -4325,11 +4222,11 @@ UIElement VideoView::build_body_() {
     download_picker_ = build_download_picker_().as<Border>();
     download_picker_.Visibility(Visibility::Collapsed);
     picker_host_.Children().Append(download_picker_);
-    main_col_.Children().Append(picker_host_);
+    main.Children().Append(picker_host_);
 
     // Work info box in the main column (web layout): views + release date, localized title
     // and the description, with no "作品介绍" heading. Tags are clickable search chips.
-    main_col_.Children().Append(build_info_());
+    main.Children().Append(build_info_());
     bool has_tags = false;
     for (const auto& tag : video_.tags) {
         if (!tag.empty()) {
@@ -4337,7 +4234,7 @@ UIElement VideoView::build_body_() {
             break;
         }
     }
-    if (has_tags) main_col_.Children().Append(build_tags_());
+    if (has_tags) main.Children().Append(build_tags_());
 
     // Main-column tabs: comments (default) and related recommendations.
     related_tab_active_ = false;
@@ -4363,51 +4260,21 @@ UIElement VideoView::build_body_() {
     related_panel_ = build_related_();
     related_panel_.Visibility(Visibility::Collapsed);
 
-    main_col_.Children().Append(tab_bar);
-    main_col_.Children().Append(comments_panel_);
-    main_col_.Children().Append(related_panel_);
+    main.Children().Append(tab_bar);
+    main.Children().Append(comments_panel_);
+    main.Children().Append(related_panel_);
 
-    Grid::SetColumn(main_col_, 0);
-    Grid::SetRow(main_col_, 0);
-    body_grid_.Children().Append(main_col_);
-
-    build_side_();
-    // Without a playlist there is no side panel; collapse its column so the main column keeps
-    // the full width instead of leaving a 320px empty gutter on the right.
-    if (body_side_col_) {
-        body_side_col_.Width(GridLength{has_side_panel_ ? kVideoSideWidth : 0.0, GridUnitType::Pixel});
-    }
-    // The series panel stays in the body grid next to the main column. apply_layout_ moves it
-    // below the main column in the narrow layout; in the wide layout it is the in-flow sticky
-    // element handled by update_sticky_side_.
-    Grid::SetColumn(side_col_, 1);
-    Grid::SetRow(side_col_, 0);
-    body_grid_.Children().Append(side_col_);
-    body_grid_.ColumnSpacing(has_side_panel_ ? 24.0 : 0.0);
-    body_grid_.SizeChanged([weak](IInspectable const&, SizeChangedEventArgs const&) {
-        if (auto self = weak.lock()) {
-            if (self->alive_.load()) self->update_sticky_side_();
-        }
-    });
-
-    narrow_mode_applied_ = false;
-    update_picker_layout_();
-    return body_grid_;
+    return main;
 }
 
 void VideoView::render_content_() {
     if (!page_panel_) return;
     page_panel_.Children().Clear();
-    body_grid_ = nullptr;
-    reset_sticky_side_();
-    sticky_expr_ = nullptr;
-    scroll_manip_ = nullptr;
-    side_visual_ = nullptr;
+    if (page_side_host_) page_side_host_.Children().Clear();
+    if (page_side_host_) page_side_host_.Visibility(Visibility::Collapsed);
     side_col_ = nullptr;
     side_list_ = nullptr;
-    sticky_side_transform_ = nullptr;
     side_frame_ = nullptr;
-    main_col_ = nullptr;
     picker_host_ = nullptr;
     intro_body_ = nullptr;
     intro_original_.clear();
@@ -4439,6 +4306,8 @@ void VideoView::render_content_() {
     related_cards_.clear();
     related_tab_active_ = false;
     has_side_panel_ = false;
+    if (page_side_col_) page_side_col_.Width(GridLength{0, GridUnitType::Pixel});
+    if (page_layout_) page_layout_.ColumnSpacing(0.0);
     if (!video_loaded_) return;
 
     player_section_ = StackPanel{};
@@ -4487,6 +4356,8 @@ void VideoView::render_content_() {
     populate_quality_box_();
     consider_resume_prompt_();
     page_panel_.Children().Append(build_body_());
+    // Build the playlist into the page-level rail, outside the page ScrollViewer.
+    build_side_();
     update_action_ui_();
     apply_layout_(root_.ActualWidth());
     consider_resume_prompt_();
@@ -4496,18 +4367,9 @@ void VideoView::render_content_() {
 // Account actions
 // ---------------------------------------------------------------------------------------------
 
-// Keep the pickers just below the action row when stacked. In narrow mode they sit at the
-// bottom of the main column instead of pushing the title and comments apart.
 void VideoView::update_picker_layout_() {
     if (!picker_host_ || !playlist_picker_ || !download_picker_) return;
-    const bool show_playlist = playlist_picker_.Visibility() == Visibility::Visible;
-    const bool show_download = download_picker_.Visibility() == Visibility::Visible;
     try {
-        if (narrow_mode_applied_) {
-            picker_host_.Visibility((show_playlist || show_download) ? Visibility::Visible : Visibility::Collapsed);
-            return;
-        }
-        if (picker_host_.Visibility() != Visibility::Visible) picker_host_.Visibility(Visibility::Visible);
         if (picker_host_.Children().Size() != 2) {
             picker_host_.Children().Clear();
             picker_host_.Children().Append(playlist_picker_);
