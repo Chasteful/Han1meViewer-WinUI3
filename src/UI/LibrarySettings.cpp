@@ -162,21 +162,10 @@ Grid setting_title_row(const std::wstring& glyph, const std::string& title,
                        const std::string& description) {
     auto const pal = palette();
     Grid row;
-    ColumnDefinition icon_col;
-    icon_col.Width(GridLength{0, GridUnitType::Auto});
-    ColumnDefinition text_col;
-    text_col.Width(GridLength{1, GridUnitType::Star});
-    row.ColumnDefinitions().Append(icon_col);
-    row.ColumnDefinitions().Append(text_col);
-
-    Border tile = rounded_tile(glyph, 15.0, pal.accent, pal.surface_alt, 34.0, 9.0);
-    tile.VerticalAlignment(VerticalAlignment::Center);
-    row.Children().Append(tile);
-
     StackPanel texts;
     texts.Spacing(3);
     texts.VerticalAlignment(VerticalAlignment::Center);
-    texts.Margin(Thickness{14, 0, 0, 0});
+    texts.Margin(Thickness{0, 0, 0, 0});
     texts.Children().Append(text(title, 14.5, true, false));
 
     TextBlock hint = paragraph(description, 12.5, true);
@@ -566,25 +555,15 @@ void LibraryView::build_header_() {
     header.Spacing(0);
 
     Grid top;
-    ColumnDefinition tile_col;
-    tile_col.Width(GridLength{0, GridUnitType::Auto});
-    ColumnDefinition title_col;
-    title_col.Width(GridLength{1, GridUnitType::Star});
-    top.ColumnDefinitions().Append(tile_col);
-    top.ColumnDefinitions().Append(title_col);
-    Border tile = rounded_tile(library_tab_glyph(tab_), 22.0, pal.accent, pal.accent_soft, 46.0, 12.0);
-    tile.Margin(Thickness{0, 3, 0, 0});
-    top.Children().Append(tile);
 
     StackPanel titles;
     titles.Spacing(2);
-    titles.Margin(Thickness{16, 0, 0, 0});
-    TextBlock eyebrow = text("媒体库", 12.5, true, false);
+    titles.Margin(Thickness{0, 0, 0, 0});
+    TextBlock eyebrow = text("Library", 12.5, true, false);
     eyebrow.Foreground(brush(pal.accent));
     titles.Children().Append(eyebrow);
     titles.Children().Append(heading(library_tab_title(tab_), 30.0));
     titles.Children().Append(paragraph(library_tab_subtitle(tab_), 13.0, true));
-    Grid::SetColumn(titles, 1);
     top.Children().Append(titles);
     header.Children().Append(top);
 
@@ -2096,27 +2075,17 @@ SettingsView::SettingsView() {
     frame.Margin(Thickness{kPageSideMargin, 28, kPageSideMargin, 14});
     frame.MaxWidth(kSettingsMaxWidth);
     frame.HorizontalAlignment(HorizontalAlignment::Stretch);
-    ColumnDefinition tile_col;
-    tile_col.Width(GridLength{0, GridUnitType::Auto});
-    ColumnDefinition text_col;
-    text_col.Width(GridLength{1, GridUnitType::Star});
-    frame.ColumnDefinitions().Append(tile_col);
-    frame.ColumnDefinitions().Append(text_col);
-
-    Border tile = rounded_tile(L"\uE713", 20.0, pal.accent, pal.accent_soft, 46.0, 12.0);
-    tile.VerticalAlignment(VerticalAlignment::Center);
-    frame.Children().Append(tile);
-
+    
     StackPanel header;
     header.Spacing(4);
     header.VerticalAlignment(VerticalAlignment::Center);
-    header.Margin(Thickness{16, 0, 0, 0});
-    TextBlock eyebrow = text("偏好设置", 12.5, true, false);
+    header.Margin(Thickness{0, 0, 0, 0});
+    TextBlock eyebrow = text("Settings", 12.5, true, false);
     eyebrow.Foreground(brush(pal.accent));
     header.Children().Append(eyebrow);
     header.Children().Append(heading("设置", 30.0));
     header.Children().Append(paragraph("站点、主题与播放偏好。修改后点击「保存设置」生效。", 13.0, true));
-    Grid::SetColumn(header, 1);
+    Grid::SetColumn(header, 0);
     frame.Children().Append(header);
     root_.Children().Append(frame);
 

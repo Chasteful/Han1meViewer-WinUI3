@@ -858,7 +858,7 @@ private:
         StackPanel titles;
         titles.Spacing(2);
 
-        TextBlock eyebrow = text("首页", 12.5, true, false);
+        TextBlock eyebrow = text("Home", 12.5, true, false);
         eyebrow.Foreground(brush(palette().accent));
         titles.Children().Append(eyebrow);
 
@@ -1919,7 +1919,7 @@ private:
 
         StackPanel titles;
         titles.Spacing(2);
-        TextBlock eyebrow = text("搜索", 12.5, true, false);
+        TextBlock eyebrow = text("Searchs", 12.5, true, false);
         eyebrow.Foreground(brush(palette().accent));
         titles.Children().Append(eyebrow);
         TextBlock heading_text = text("搜索作品", 28, true, false);

@@ -3849,16 +3849,11 @@ UIElement VideoView::build_side_() {
     layout.RowDefinitions().Append(row_def(GridLength{0, GridUnitType::Auto}));
     layout.RowDefinitions().Append(row_def(GridLength{1, GridUnitType::Star}));
 
-    StackPanel header;
-    header.Spacing(4);
-    header.Margin(Thickness{0, 0, 2, 9});
-    header.Children().Append(section_heading("系列影片", 17.0));
-
     const std::string list_name =
         (playlist.playlist_name && !playlist.playlist_name->empty()) ? *playlist.playlist_name
                                                                      : std::string("播放列表");
     if (playlist.list_code && !playlist.list_code->empty()) {
-        Button list_link = side_link_button(list_name, 15.0);
+        Button list_link = text_link_button(list_name, 15.0 ,true ,false);
         on_click(list_link, [weak, code = *playlist.list_code, name = list_name]() {
             if (auto self = weak.lock()) {
                 if (self->alive_.load()) host().open_playlist(code, name);
@@ -3883,7 +3878,7 @@ UIElement VideoView::build_side_() {
     byline.Orientation(Orientation::Horizontal);
     byline.Spacing(0);
     if (artist_id) {
-        Button artist_link = side_link_button(artist_name, 13.0);
+        Button artist_link = text_link_button(artist_name, 13.0, false ,false);
         on_click(artist_link, [weak, id = *artist_id]() {
             if (auto self = weak.lock()) {
                 if (self->alive_.load()) host().open_user(id);
