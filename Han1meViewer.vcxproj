@@ -181,6 +181,23 @@ copy /Y "$(ProjectDir)assets\fonts\MaterialSymbolsOutlined.ttf" "$(OutDir)assets
       <MicrosoftWindowsAppSDKFilesExcluded Include="@(_WindowsAppSDKAllMui)" Exclude="@(_WindowsAppSDKKeptMui)" />
     </ItemGroup>
   </Target>
+  <!-- Microsoft.WindowsAppSDK.Foundation 1.8.260222000's AutoInitializer target
+       references %(PreprocessorDefinitions) unqualified while adding its own
+       WindowsAppRuntimeAutoInitializer.cpp. MSBuild batches that Include over the
+       existing compile items (which already have several distinct definition sets),
+       so the same file is added more than once and MSB8027 is reported (and /MP may
+       compile it twice in parallel, racing on the same .obj/.pdb). Collapse those
+       duplicate entries to a single item after the package target has run. -->
+  <Target Name="DeduplicateWindowsAppRuntimeAutoInitializer" AfterTargets="WindowsAppRuntimeAutoInitializer">
+    <ItemGroup>
+      <_WindowsAppRuntimeAutoInitializer Include="@(ClCompile)"
+          Condition="'%(Filename)%(Extension)' == 'WindowsAppRuntimeAutoInitializer.cpp'" />
+    </ItemGroup>
+    <ItemGroup Condition="'@(_WindowsAppRuntimeAutoInitializer->Count())' &gt; '1'">
+      <ClCompile Remove="@(_WindowsAppRuntimeAutoInitializer)" />
+      <ClCompile Include="@(_WindowsAppRuntimeAutoInitializer->Distinct())" />
+    </ItemGroup>
+  </Target>
   <Target Name="RestoreThirdPartyDependencies" BeforeTargets="PrepareForBuild;_PrepareForBuild;ClCompile">
     <Exec Condition="'$(DesignTimeBuild)' != 'true' and '$(BuildingProject)' == 'true'"
           Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(DependenciesScript)&quot; $(DependenciesScriptArguments)"
