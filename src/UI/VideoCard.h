@@ -11,9 +11,10 @@ inline constexpr double kVideoCardTargetWidth = 204.0;
 inline constexpr double kVideoSimplifiedCardTargetWidth = 160;
 inline constexpr double kVideoCardGap = 16.0;
 
-// Simplified cards (usually series / compilation entries) use a 3:4 poster and show
-// only the cover, with the title overlaid at its bottom. Normal cards keep the 16:9 still,
-// badges, and footer.
+// Simplified cards (usually series / compilation entries) use the site's 268x394 poster
+// (height / width ratio) and show only the cover, with the title overlaid at its bottom.
+// Normal cards keep the 16:9 still, badges, and footer.
+inline constexpr double kSimplifiedCoverAspect = 394.0 / 268.0;
 inline bool is_simplified_video_card(const HanimeInfo& item) { return item.item_type == 1; }
 
 inline double video_card_target_width(bool simplified) {
@@ -39,7 +40,7 @@ VideoCoverParts build_video_cover(const HanimeInfo& item, double cover_width, do
 
 // The shared video tile. Normal cards have a 16:9 cover with duration and like-rate / view
 // badges, a two-line title and the artist / relative date plus view count. Simplified cards have
-// a 3:4 poster with the title in a dark gradient at the cover's bottom. `fluid` stretches the cover
+// a 268:394 poster with the title in a dark gradient at the cover's bottom. `fluid` stretches the cover
 // when the card width is chosen by a star-sized grid column. When the item is marked is_playing, a
 // translucent "正在播放" overlay is placed in the middle of the cover.
 VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge,

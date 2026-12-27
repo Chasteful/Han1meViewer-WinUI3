@@ -210,13 +210,14 @@ VideoCoverParts build_video_cover(const HanimeInfo& item, double cover_width, do
 
 VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge,double card_width, bool fluid) {
     const bool simplified = is_simplified_video_card(item);
-    const double inner_width = simplified
-    ? card_width * 1.3
-    : std::max(80.0, card_width - 14.0);
-
-    const double cover_ratio = simplified ? 1.5 : 0.5625;
-    const double cover_height =
-        std::max(96.0, std::min(simplified ? 240 : 184.0, std::round(inner_width * cover_ratio)));
+    // Simplified cards have no horizontal padding, so their cover spans the full card width.
+    // Derive the poster height from that exact width and the site's 268x394 ratio: clamping the
+    // height independently (or inflating the width) would change the aspect and make
+    // UniformToFill crop the poster.
+    const double inner_width = simplified ? card_width : std::max(80.0, card_width - 14.0);
+    const double cover_height = simplified
+        ? std::round(inner_width * kSimplifiedCoverAspect)
+        : std::max(96.0, std::min(184.0, std::round(inner_width * 0.5625)));
 
     StackPanel body;
     body.Spacing(simplified ? 0.0 : 6.0);
@@ -227,6 +228,20 @@ VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge
     VideoCoverParts cover_parts =
         build_video_cover(item, inner_width, cover_height, 5.5, fluid,
                           show_duration_badge && !simplified);
+    if (simplified && fluid) {
+        // A fluid cover stretches to the grid column, which can differ from the width estimated
+        // above; keep its height locked to the poster ratio whenever the actual width changes.
+        cover_parts.cover.SizeChanged(
+            [](winrt::Windows::Foundation::IInspectable const& sender,
+               SizeChangedEventArgs const& args) {
+                const double w = args.NewSize().Width;
+                if (w <= 0.0) return;
+                Border cover = sender.try_as<Border>();
+                if (!cover) return;
+                const double target = std::round(w * kSimplifiedCoverAspect);
+                if (std::abs(cover.Height() - target) > 0.5) cover.Height(target);
+            });
+    }
     body.Children().Append(cover_parts.host);
 
     TextBlock title;

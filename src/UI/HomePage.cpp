@@ -481,11 +481,8 @@ void layout_home_section(HomeSectionState& sec, double content_width, int column
     // new column count, which keeps a nav-pane collapse / window resize cheap and flicker-free.
     const double card_width = home_card_width_for(content_width, columns);
     sec.card_width = card_width;
-    const bool simplified = !sec.items.empty() && is_simplified_video_card(sec.items.front());
-    const double inner_width = std::max(80.0, card_width - 18.0);
-    const double cover_height =
-        std::max(104.0, std::min(simplified ? 360.0 : 196.0,
-                                 std::round(inner_width * (simplified ? 4.0 / 3.0 : 0.5625))));
+
+    const double cover_height = std::max(104.0, std::min(196.0, std::round(std::max(80.0, card_width - 18.0) * 0.5625)));
     for (size_t i = 0; i < sec.cards.size(); ++i) {
         sec.cards[i].Width(card_width);
         sec.cards[i].HorizontalAlignment(HorizontalAlignment::Left);
