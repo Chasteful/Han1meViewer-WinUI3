@@ -152,7 +152,7 @@ VideoCoverParts build_video_cover(const HanimeInfo& item, double cover_width, do
         if (has_like_rate || has_views) {
             auto make_badge = [](const auto& content) {
                 Border badge;
-                badge.Background(brush(0x000000, 0.3));
+                badge.Background(brush(0x000000, 0.45));
                 badge.CornerRadius(CornerRadius{4, 4, 4, 4});
                 badge.Padding(Thickness{5, 1.5, 5, 2.5});
                 badge.Child(content);
@@ -245,22 +245,6 @@ VideoCardParts build_video_card(const HanimeInfo& item, bool show_duration_badge
         byline.VerticalAlignment(VerticalAlignment::Center);
         meta.Children().Append(byline);
 
-        if (item.views && !item.views->empty()) {
-            StackPanel view_row;
-            view_row.Orientation(Orientation::Horizontal);
-            view_row.Spacing(4.0);
-            view_row.HorizontalAlignment(HorizontalAlignment::Right);
-            view_row.VerticalAlignment(VerticalAlignment::Center);
-            FontIcon eye;
-            eye.Glyph(glyph(0xE7B3));
-            eye.FontSize(10.5);
-            eye.Foreground(brush(palette().text_muted));
-            TextBlock views = text(*item.views, 11.5, false, true);
-            view_row.Children().Append(eye);
-            view_row.Children().Append(views);
-            Grid::SetColumn(view_row, 1);
-            meta.Children().Append(view_row);
-        }
         body.Children().Append(meta);
     }
 
