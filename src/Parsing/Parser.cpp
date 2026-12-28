@@ -1738,7 +1738,73 @@ UserPage parse_user_page(const std::string& html, const std::string& base, uint3
         result.subscriber_count = values.size() > 0 ? values[0] : 0;
         result.video_count = values.size() > 1 ? values[1] : 0;
     }
-    result.videos = extract_normal_cards(body, "div[class^=horizontal-card]", base);
+    // Newer user pages render a tabbed home made of horizontal preview rows. Creator profiles
+    // still expose a single video grid; list tabs use `user-tab-item-wrapper`, and comment
+    // activity uses `user-activity-row`.
+    const auto append_vertical = [&](El* row, std::vector<HanimeInfo>& target) {
+        if (row == nullptr) return;
+        auto cards = extract_normal_cards(row, "div[class^=user-tab-item-wrapper]", base);
+        if (cards.empty()) cards = extract_normal_cards(row, "div.video-item-container", base);
+        target.insert(target.end(), cards.begin(), cards.end());
+    };
+    bool home_layout = false;
+    for (El* title : select_all(body, "a.horizontal-row-title")) {
+        home_layout = true;
+        El* section = next_sibling_el(title);
+        std::string href = attr(title, "href").value_or("");
+        std::vector<HanimeInfo> cards;
+        if (section != nullptr) cards = extract_normal_cards(section, "div.video-item-container", base);
+        if (href.find("/histories") != std::string::npos) {
+            result.histories.insert(result.histories.end(), cards.begin(), cards.end());
+        } else if (href.find("/saves") != std::string::npos) {
+            result.saves.insert(result.saves.end(), cards.begin(), cards.end());
+        } else if (href.find("/likes") != std::string::npos) {
+            result.likes.insert(result.likes.end(), cards.begin(), cards.end());
+        } else {
+            result.videos.insert(result.videos.end(), cards.begin(), cards.end());
+        }
+    }
+    if (!home_layout) {
+        if (El* row = select_first(body, "div.horizontal-row")) append_vertical(row, result.videos);
+        for (El* row : select_all(body, "div.user-activity-row")) {
+            El* card = select_first(row, "div.playlist-video-card");
+            if (card == nullptr) card = row;
+            El* thumb_link = select_first(card, "div.video-thumb-container a[href]");
+            El* title_link = select_first(card, "h4.video-title a");
+            El* link = title_link != nullptr ? title_link : thumb_link;
+            if (link == nullptr) continue;
+            const std::string target = abs_attr(link, "href", base);
+            auto code = video_code_from(target);
+            if (!code) continue;
+            UserActivityItem item;
+            item.video_code = *code;
+            item.target_url = target;
+            if (El* img = select_first(card, "img.main-thumb")) item.cover_url = abs_attr(img, "src", base);
+            if (thumb_link == nullptr) thumb_link = link;
+            if (El* author = select_first(card, "div.meta-author a")) item.label = text_of(author);
+            if (item.label.empty()) {
+                if (El* author = select_first(card, "div.meta-author")) item.label = text_of(author);
+            }
+            if (title_link != nullptr) item.content = text_of(title_link);
+            if (El* stats = select_first(card, "div.meta-stats")) {
+                for (El* span : select_all(stats, "span")) {
+                    const std::string text = text_of(span);
+                    if (text.empty()) continue;
+                    if (text.find("赞") != std::string::npos) item.likes_text = text;
+                    else if (text == "回复") item.is_reply = true;
+                    else if (text != "评论") item.time_text = text;
+                }
+            }
+            const std::string row_id = attr(row, "id").value_or("");
+            if (row_id.find("-comments-reply-") != std::string::npos) item.is_reply = true;
+            if (item.content.empty() && item.label.empty()) continue;
+            result.activities.push_back(std::move(item));
+        }
+    }
+    // Old creator profiles exposed their uploaded videos directly as horizontal cards.
+    if (!home_layout && result.activities.empty() && result.videos.empty()) {
+        result.videos = extract_normal_cards(body, "div[class^=horizontal-card]", base);
+    }
     // Playlist summaries share the same page (home tab and the 播放清单 tab).
     result.playlists = parse_playlist_summaries(html, base).playlists;
     if (El* meta = select_first(body, "meta[name=csrf-token]")) {

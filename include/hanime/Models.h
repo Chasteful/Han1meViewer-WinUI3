@@ -200,8 +200,21 @@ struct UserAccount {
     bool email_editable = false;
 };
 
-enum class UserSection { Home, Videos, Playlists };
+enum class UserSection { Home, Videos, Playlists, Histories, Saves, Likes, Comments };
 enum class UserSort { Latest, Popular, Oldest };
+enum class UserFilter { Video, Comment, Reply, All };
+
+// One entry in a user's 评论与回复 (or liked comments/replies) activity list.
+struct UserActivityItem {
+    std::string video_code;
+    std::string cover_url;
+    std::string label;       // "视频 • title" or "评论 • parent text"
+    std::string content;     // the comment / reply itself
+    std::string likes_text;
+    std::string time_text;
+    std::string target_url;
+    bool is_reply = false;
+};
 
 // Public uploader homepage (`/user/<id>` and its 视频 / 播放清单 tabs).
 struct UserPage {
@@ -212,6 +225,10 @@ struct UserPage {
     int64_t video_count = 0;
     std::vector<HanimeInfo> videos;
     std::vector<PlaylistSummary> playlists;
+    std::vector<HanimeInfo> histories;
+    std::vector<HanimeInfo> saves;
+    std::vector<HanimeInfo> likes;
+    std::vector<UserActivityItem> activities;
     std::optional<std::string> csrf_token;
     // `#user-subscribe-form` is rendered on the public profile pages; the site writes the
     // subscription state back into this hidden field when the visitor is signed in.

@@ -343,7 +343,7 @@ LibraryTab library_tab_from_param(const std::string& param) {
     if (param == "playlists" || param.rfind("playlists?", 0) == 0) return LibraryTab::Playlists;
     if (param == "online") return LibraryTab::Online;
     if (param == "history" || param == "local_history") return LibraryTab::LocalHistory;
-    return LibraryTab::WatchLater;
+    return LibraryTab::Download;
 }
 
 const char* library_tab_param(LibraryTab tab) {
@@ -355,7 +355,7 @@ const char* library_tab_param(LibraryTab tab) {
         case LibraryTab::Online: return "online";
         case LibraryTab::LocalHistory: return "history";
     }
-    return "watch_later";
+    return "downloads";
 }
 
 const char* library_tab_label(LibraryTab tab) {
@@ -451,7 +451,7 @@ private:
     void toast_(const std::string& message);
     AppServices& services_() { return host().services(); }
 
-    LibraryTab tab_ = LibraryTab::WatchLater;
+    LibraryTab tab_ = LibraryTab::Download;
     LoadPhase phase_ = LoadPhase::Loading;
     bool header_built_ = false;
     bool detail_open_ = false;
@@ -577,9 +577,7 @@ void LibraryView::build_header_() {
     strip.Orientation(Orientation::Horizontal);
     strip.Spacing(2);
     std::weak_ptr<LibraryView> weak = weak_from_this();
-    const LibraryTab all_tabs[] = {LibraryTab::Download, LibraryTab::WatchLater, LibraryTab::Saves,
-                                   LibraryTab::Playlists,  LibraryTab::Online,
-                                   LibraryTab::LocalHistory};
+    const LibraryTab all_tabs[] = {LibraryTab::Download, LibraryTab::LocalHistory};
     for (LibraryTab t : all_tabs) {
         const bool active = t == tab_;
         Button tab_button;

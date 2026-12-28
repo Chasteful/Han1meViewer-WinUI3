@@ -11,6 +11,7 @@
 #include "Views.h"
 #include "Ui.h"
 #include "VideoCard.h"
+#include "VideoItems.h"
 #include "AppContext.h"
 
 #include "hanime/Error.h"
@@ -94,6 +95,7 @@ struct TabState {
     std::string error;
     uint64_t request = 0;
     UserSort sort = UserSort::Latest;
+    UserFilter filter = UserFilter::Video;
 };
 
 struct TabControl {
@@ -101,6 +103,27 @@ struct TabControl {
     TextBlock label{nullptr};
     Border indicator{nullptr};
 };
+
+enum class UserTabKind { Home, Videos, Playlists, Histories, Saves, Likes, Comments };
+
+struct UserTabDef {
+    UserTabKind kind;
+    const char* label;
+};
+
+UserSection section_for(UserTabKind kind) {
+    switch (kind) {
+        case UserTabKind::Videos: return UserSection::Videos;
+        case UserTabKind::Playlists: return UserSection::Playlists;
+        case UserTabKind::Histories: return UserSection::Histories;
+        case UserTabKind::Saves: return UserSection::Saves;
+        case UserTabKind::Likes: return UserSection::Likes;
+        case UserTabKind::Comments: return UserSection::Comments;
+        default: return UserSection::Home;
+    }
+}
+
+constexpr size_t kMaxTabs = 7;
 
 class UserView final : public View, public std::enable_shared_from_this<UserView> {
 public:
@@ -123,8 +146,6 @@ public:
 
 private:
     static constexpr int kHomeTab = 0;
-    static constexpr int kVideosTab = 1;
-    static constexpr int kPlaylistsTab = 2;
     static constexpr size_t kHomePreviewLimit = 10;
 
     // ------------------------------------------------------------------ build
@@ -556,10 +577,9 @@ private:
         tabs.HorizontalAlignment(HorizontalAlignment::Left);
         tabs.VerticalAlignment(VerticalAlignment::Top);
 
-        static const char* const kLabels[3] = {"首页", "视频", "播放清单"};
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < static_cast<int>(tab_defs_.size()); ++i) {
             TextBlock label;
-            label.Text(hs(kLabels[i]));
+            label.Text(hs(tab_defs_[static_cast<size_t>(i)].label));
             label.FontSize(mobile_ ? 14.0 : 15.0);
             label.Foreground(brush(0xFFFFFF, 0.68));
             label.VerticalAlignment(VerticalAlignment::Bottom);
@@ -671,7 +691,7 @@ private:
     }
 
     void update_tabs_() {
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < static_cast<int>(tab_defs_.size()); ++i) {
             auto& control = tab_controls_[static_cast<size_t>(i)];
             if (!control.label || !control.indicator) continue;
             const bool active = i == active_tab_;
@@ -782,7 +802,7 @@ private:
 
     // ------------------------------------------------------------------ loading
     void load_tab_(int tab, uint32_t page, bool reset) {
-        if (!alive_ || tab < 0 || tab >= 3) return;
+        if (!alive_ || tab < 0 || tab >= static_cast<int>(tab_defs_.size())) return;
         auto& state = tabs_[static_cast<size_t>(tab)];
         if (page == 0) page = 1;
         ++state.request;
@@ -811,16 +831,15 @@ private:
             header_host_.Children().Append(row);
         }
 
-        UserSection section = UserSection::Home;
-        if (tab == kVideosTab) section = UserSection::Videos;
-        else if (tab == kPlaylistsTab) section = UserSection::Playlists;
+        const UserSection section = section_for(tab_defs_[static_cast<size_t>(tab)].kind);
         const UserSort sort = state.sort;
+        const UserFilter filter = state.filter;
         const std::string id = user_id_;
         AppServices* svc = &host().services();
         auto weak = weak_from_this();
-        std::thread([weak, svc, id, page, tab, section, sort, req]() {
+        std::thread([weak, svc, id, page, tab, section, sort, filter, req]() {
             try {
-                UserPage result = svc->get_user(id, page, section, sort);
+                UserPage result = svc->get_user(id, page, section, sort, filter);
                 ui_post([weak, tab, req, result = std::move(result)]() mutable {
                     if (auto self = weak.lock()) {
                         if (!self->alive_.load()) return;
@@ -886,6 +905,7 @@ private:
             profile_loaded_ = true;
             initial_failed_ = false;
             initial_error_.clear();
+            build_tab_defs_(result);
             render_header_();
         }
         state.data = std::move(result);
@@ -912,7 +932,7 @@ private:
     }
 
     void switch_tab_(int tab) {
-        if (tab < 0 || tab >= 3 || tab == active_tab_) return;
+        if (tab < 0 || tab >= static_cast<int>(tab_defs_.size()) || tab == active_tab_) return;
         active_tab_ = tab;
         update_tabs_();
         render_body_();
@@ -925,6 +945,28 @@ private:
     }
 
     // ------------------------------------------------------------------ content
+    void build_tab_defs_(const UserPage& page) {
+        const SessionInfo session = host().services().session();
+        const std::string id = page.user_id.empty() ? user_id_ : page.user_id;
+        const bool own = session.logged_in && session.user_id && *session.user_id == id;
+        if (own) {
+            tab_defs_ = {
+                {UserTabKind::Home, "首页"},       {UserTabKind::Histories, "观看记录"},
+                {UserTabKind::Saves, "稍后观看"},  {UserTabKind::Likes, "点赞"},
+                {UserTabKind::Comments, "评论与回复"}, {UserTabKind::Playlists, "播放清单"},
+            };
+        } else {
+            tab_defs_ = {
+                {UserTabKind::Home, "首页"},
+                {UserTabKind::Videos, "视频"},
+                {UserTabKind::Playlists, "播放清单"},
+            };
+        }
+        for (size_t i = 0; i < tab_defs_.size(); ++i) {
+            if (tab_defs_[i].kind == UserTabKind::Comments) tabs_[i].filter = UserFilter::All;
+        }
+    }
+
     void render_body_() {
         if (!content_host_ || !profile_loaded_) return;
         content_host_.Children().Clear();
@@ -943,9 +985,21 @@ private:
         }
         if (!state.loaded) return;
 
-        if (active_tab_ == kHomeTab) render_home_(state);
-        else if (active_tab_ == kVideosTab) render_video_tab_(state);
-        else render_playlist_tab_(state);
+        const UserTabKind kind = tab_defs_[static_cast<size_t>(active_tab_)].kind;
+        switch (kind) {
+            case UserTabKind::Home: render_home_(state); break;
+            case UserTabKind::Playlists: render_playlist_tab_(state, active_tab_); break;
+            case UserTabKind::Comments: render_activity_tab_(state, active_tab_, kind); break;
+            case UserTabKind::Likes:
+                if (state.filter == UserFilter::Video) render_video_tab_(state, active_tab_, false);
+                else render_activity_tab_(state, active_tab_, kind);
+                break;
+            case UserTabKind::Histories:
+            case UserTabKind::Saves:
+            case UserTabKind::Videos:
+                render_video_tab_(state, active_tab_, true);
+                break;
+        }
     }
 
     void append_loading_(StackPanel& parent) {
@@ -995,52 +1049,165 @@ private:
     void render_home_(const TabState& state) {
         StackPanel body;
         body.Margin(Thickness{0, mobile_ ? 5.0 : 40.0, 0, mobile_ ? 10.0 : 40.0});
-        if (state.data.videos.empty() && state.data.playlists.empty()) {
-            append_empty_(body, "这个用户还没有投稿作品或播放清单。");
-            content_host_.Children().Append(body);
-            return;
-        }
-        // The home tab only previews each section (at most 10 cards); the full lists live in
-        // the 视频 / 播放清单 tabs.
-        const size_t video_count = std::min(state.data.videos.size(), kHomePreviewLimit);
-        const size_t playlist_count = std::min(state.data.playlists.size(), kHomePreviewLimit);
-        const std::vector<HanimeInfo> videos(state.data.videos.begin(),
-                                              state.data.videos.begin() + video_count);
-        const std::vector<PlaylistSummary> playlists(
-            state.data.playlists.begin(), state.data.playlists.begin() + playlist_count);
-        if (!videos.empty()) {
-            append_section_(body, "视频", videos, playlists, false, kVideosTab);
-        }
-        if (!playlists.empty()) {
-            append_section_(body, "播放清单", videos, playlists, true, kPlaylistsTab);
-        }
-        content_host_.Children().Append(body);
-    }
-
-    void render_video_tab_(const TabState& state) {
-        StackPanel body;
-        body.Margin(Thickness{0, mobile_ ? 5.0 : 40.0, 0, mobile_ ? 12.0 : 40.0});
-        append_sort_filters_(body, kVideosTab, state.sort);
-        if (state.data.videos.empty()) {
-            append_empty_(body, "这个用户还没有投稿作品。");
+        const auto tab_for = [this](UserTabKind kind) {
+            for (size_t i = 0; i < tab_defs_.size(); ++i) {
+                if (tab_defs_[i].kind == kind) return static_cast<int>(i);
+            }
+            return -1;
+        };
+        const auto carousel = [this, &body](const std::string& title,
+                                            const std::vector<HanimeInfo>& source,
+                                            int more_tab) {
+            if (source.empty() || more_tab < 0) return;
+            const size_t count = std::min(source.size(), kHomePreviewLimit);
+            const std::vector<HanimeInfo> preview(source.begin(), source.begin() + count);
+            append_section_(body, title, preview, {}, false, more_tab);
+        };
+        const UserTabKind kind = tab_defs_[static_cast<size_t>(active_tab_)].kind;
+        const bool own = kind == UserTabKind::Home && tab_defs_.size() > 3;
+        if (own) {
+            carousel("观看记录", state.data.histories, tab_for(UserTabKind::Histories));
+            carousel("稍后观看", state.data.saves, tab_for(UserTabKind::Saves));
+            carousel("点赞的视频", state.data.likes, tab_for(UserTabKind::Likes));
+            if (!state.data.playlists.empty()) {
+                const size_t count = std::min(state.data.playlists.size(), kHomePreviewLimit);
+                std::vector<PlaylistSummary> playlists(
+                    state.data.playlists.begin(), state.data.playlists.begin() + count);
+                append_section_(body, "播放清单", {}, playlists, true,
+                                tab_for(UserTabKind::Playlists));
+            }
+            if (state.data.histories.empty() && state.data.saves.empty() &&
+                state.data.likes.empty() && state.data.playlists.empty()) {
+                append_empty_(body, "这里还没有内容。");
+            }
         } else {
-            body.Children().Append(build_grid_(state.data.videos, state.data.playlists, false));
+            const size_t count = std::min(state.data.videos.size(), kHomePreviewLimit);
+            const std::vector<HanimeInfo> videos(state.data.videos.begin(),
+                                                  state.data.videos.begin() + count);
+            const size_t playlist_count = std::min(state.data.playlists.size(), kHomePreviewLimit);
+            const std::vector<PlaylistSummary> playlists(
+                state.data.playlists.begin(), state.data.playlists.begin() + playlist_count);
+            if (!videos.empty()) {
+                append_section_(body, "视频", videos, {}, false, tab_for(UserTabKind::Videos));
+            }
+            if (!playlists.empty()) {
+                append_section_(body, "播放清单", {}, playlists, true,
+                                tab_for(UserTabKind::Playlists));
+            }
+            if (videos.empty() && playlists.empty()) {
+                append_empty_(body, "这个用户还没有投稿作品或播放清单。");
+            }
         }
-        append_pager_(body, kVideosTab, state);
         content_host_.Children().Append(body);
     }
 
-    void render_playlist_tab_(const TabState& state) {
+    void render_video_tab_(const TabState& state, int tab, bool sortable) {
         StackPanel body;
         body.Margin(Thickness{0, mobile_ ? 5.0 : 40.0, 0, mobile_ ? 12.0 : 40.0});
-        append_sort_filters_(body, kPlaylistsTab, state.sort);
+        if (sortable) append_sort_filters_(body, tab, state.sort);
+        const UserTabKind kind = tab_defs_[static_cast<size_t>(tab)].kind;
+        const char* empty = "这个用户还没有投稿作品。";
+        if (kind == UserTabKind::Histories) {
+            empty = "还没有观看记录。";
+        } else if (kind == UserTabKind::Saves) {
+            empty = "稍后观看列表为空。";
+        } else if (kind == UserTabKind::Likes) {
+            empty = "还没有点赞的视频。";
+        }
+        // Home previews are split into histories/saves/likes by section title, while every
+        // standalone list tab is parsed from `.horizontal-row` into `videos`.
+        if (state.data.videos.empty()) {
+            append_empty_(body, empty);
+        } else {
+            body.Children().Append(build_grid_(state.data.videos, {}, false));
+        }
+        append_pager_(body, tab, state);
+        content_host_.Children().Append(body);
+    }
+
+    void render_playlist_tab_(const TabState& state, int tab) {
+        StackPanel body;
+        body.Margin(Thickness{0, mobile_ ? 5.0 : 40.0, 0, mobile_ ? 12.0 : 40.0});
+        append_sort_filters_(body, tab, state.sort);
         if (state.data.playlists.empty()) {
             append_empty_(body, "这个用户还没有创建播放清单。");
         } else {
             body.Children().Append(build_grid_(state.data.videos, state.data.playlists, true));
         }
-        append_pager_(body, kPlaylistsTab, state);
+        append_pager_(body, tab, state);
         content_host_.Children().Append(body);
+    }
+
+    void render_activity_tab_(const TabState& state, int tab, UserTabKind kind) {
+        StackPanel body;
+        body.Margin(Thickness{0, mobile_ ? 5.0 : 40.0, 0, mobile_ ? 12.0 : 40.0});
+        append_activity_filters_(body, tab, kind, state.filter);
+        if (state.data.activities.empty()) {
+            const char* empty = kind == UserTabKind::Likes ? "没有符合条件的点赞记录。" : "还没有评论或回复。";
+            append_empty_(body, empty);
+        } else {
+            StackPanel list;
+            list.Spacing(10.0);
+            list.HorizontalAlignment(HorizontalAlignment::Stretch);
+            const double cover_width = mobile_ ? 112.0 : 190.0;
+            for (const auto& item : state.data.activities) {
+                list.Children().Append(build_video_item(item, cover_width));
+            }
+            body.Children().Append(list);
+        }
+        append_pager_(body, tab, state);
+        content_host_.Children().Append(body);
+    }
+
+    void append_activity_filters_(StackPanel& parent, int tab, UserTabKind kind,
+                                  UserFilter current) {
+        StackPanel row;
+        row.Orientation(Orientation::Horizontal);
+        row.Spacing(8.0);
+        row.Margin(Thickness{mobile_ ? 7.0 : 0.0, 0, mobile_ ? 7.0 : 0.0,
+                             mobile_ ? 16.0 : 22.0});
+        struct Option {
+            const char* label;
+            UserFilter value;
+        };
+        static constexpr Option kLikeOptions[] = {
+            {"视频", UserFilter::Video}, {"评论", UserFilter::Comment}, {"回复", UserFilter::Reply}};
+        static constexpr Option kCommentOptions[] = {
+            {"全部", UserFilter::All}, {"评论", UserFilter::Comment}, {"回复", UserFilter::Reply}};
+        const bool likes = kind == UserTabKind::Likes;
+        auto weak = weak_from_this();
+        for (int i = 0; i < 3; ++i) {
+            const Option& option = likes ? kLikeOptions[i] : kCommentOptions[i];
+            const bool active = option.value == current;
+            Button filter;
+            filter.Content(box_value(hs(option.label)));
+            filter.FontSize(mobile_ ? 12.0 : 13.0);
+            filter.FontWeight(active ? FontWeights::SemiBold() : FontWeights::Normal());
+            filter.Padding(Thickness{mobile_ ? 13.0 : 16.0, 6.0, mobile_ ? 13.0 : 16.0, 6.0});
+            filter.MinWidth(0);
+            filter.MinHeight(0);
+            filter.CornerRadius(CornerRadius{18, 18, 18, 18});
+            filter.Background(brush(active ? 0x3A3A3A : 0x1F1F1F));
+            filter.Foreground(brush(active ? 0xFFFFFF : 0xCFCFCF));
+            filter.BorderThickness(Thickness{0, 0, 0, 0});
+            auto res = filter.Resources();
+            res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(active ? 0x454545 : 0x2C2C2C));
+            res.Insert(box_value(L"ButtonBackgroundPressed"), brush(0x303030));
+            res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(0xFFFFFF, 0.0));
+            res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(0xFFFFFF, 0.0));
+            const UserFilter value = option.value;
+            on_click(filter, [weak, tab, value]() {
+                if (auto self = weak.lock()) {
+                    if (!self->alive_.load()) return;
+                    auto& state = self->tabs_[static_cast<size_t>(tab)];
+                    if (state.filter == value) return;
+                    state.filter = value;
+                    self->load_tab_(tab, 1, true);
+                }
+            });
+            row.Children().Append(filter);
+        }
+        parent.Children().Append(row);
     }
 
     void append_section_(StackPanel& parent, const std::string& title,
@@ -1234,8 +1401,10 @@ private:
     StackPanel header_host_{nullptr};
     Border nav_host_{nullptr};
     StackPanel content_host_{nullptr};
-    std::array<TabControl, 3> tab_controls_{};
-    std::array<TabState, 3> tabs_{};
+    std::vector<UserTabDef> tab_defs_ = {
+        {UserTabKind::Home, "首页"}, {UserTabKind::Videos, "视频"}, {UserTabKind::Playlists, "播放清单"}};
+    std::array<TabControl, kMaxTabs> tab_controls_{};
+    std::array<TabState, kMaxTabs> tabs_{};
 
     std::atomic<bool> alive_{true};
     bool started_ = false;

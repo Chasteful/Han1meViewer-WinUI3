@@ -940,7 +940,7 @@ HanimeVideo AppServices::get_video(const std::string& video_code) {
 }
 
 UserPage AppServices::get_user(const std::string& user_id, uint32_t page, UserSection section,
-                               UserSort sort) {
+                               UserSort sort, UserFilter filter) {
     std::lock_guard<std::recursive_mutex> lock(impl_->mu);
     Impl& d = *impl_;
 
@@ -970,10 +970,25 @@ UserPage AppServices::get_user(const std::string& user_id, uint32_t page, UserSe
         path += "/uploaded";
     } else if (section == UserSection::Playlists) {
         path += "/playlists";
+    } else if (section == UserSection::Histories) {
+        path += "/histories";
+    } else if (section == UserSection::Saves) {
+        path += "/saves";
+    } else if (section == UserSection::Likes) {
+        path += "/likes";
+    } else if (section == UserSection::Comments) {
+        path += "/comments";
     }
     std::string url = join_url(d.base_url, path);
     if (section != UserSection::Home) {
         url = svc::append_query(std::move(url), "sort", sort_key);
+    }
+    if (section == UserSection::Likes || section == UserSection::Comments) {
+        const char* sub = "all";
+        if (filter == UserFilter::Video) sub = "video";
+        else if (filter == UserFilter::Comment) sub = "comment";
+        else if (filter == UserFilter::Reply) sub = "reply";
+        url = svc::append_query(std::move(url), "sub", sub);
     }
     url = svc::append_query(std::move(url), "page", std::to_string(page_number));
     const Impl::Page result = d.fetch_html(url);

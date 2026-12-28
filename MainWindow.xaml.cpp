@@ -400,7 +400,7 @@ private:
         if (closed_) return;
         ui::ui_log("navigate_impl route=" + std::to_string(static_cast<int>(route)) + " param=" + raw_param);
         std::string param = raw_param;
-        if (route == ui::Route::Library && param.empty()) param = "watch_later";
+        if (route == ui::Route::Library && param.empty()) param = "downloads";
         if (record && has_current_ && (route != current_route_ || param != current_param_)) {
             back_stack_.emplace_back(current_route_, current_param_);
             forward_stack_.clear();
@@ -713,10 +713,6 @@ private:
         add_nav("首页", L"\uE80F", ui::Route::Home, {});
         add_nav("搜索", L"\uE721", ui::Route::Search, {});
         add_nav("下载", L"\uE896", ui::Route::Library, "downloads");
-        add_nav("稍后观看", L"\uE728", ui::Route::Library, "watch_later");
-        add_nav("我的收藏", L"\uE734", ui::Route::Library, "saves");
-        add_nav("播放列表", L"\uE8FD", ui::Route::Library, "playlists");
-        add_nav("在线观看记录", L"\uE81C", ui::Route::Library, "online");
         add_nav("本地观看记录", L"\uE823", ui::Route::Library, "history");
 
         {
@@ -882,6 +878,28 @@ private:
         separator.Height(1);
         separator.Background(ui::brush(pal.border));
         body.Children().Append(separator);
+
+        if (logged_in) {
+            StackPanel shortcuts;
+            shortcuts.Orientation(Orientation::Horizontal);
+            shortcuts.Spacing(8);
+            Button profile_btn = ui::button("个人中心", false, 13.5);
+            profile_btn.HorizontalAlignment(HorizontalAlignment::Stretch);
+            const std::string profile_id = session.user_id.value_or("");
+            ui::on_click(profile_btn, [this, profile_id]() {
+                hide_account_card();
+                if (!profile_id.empty()) open_user(profile_id);
+            });
+            Button later_btn = ui::button("稍后观看", false, 13.5);
+            later_btn.HorizontalAlignment(HorizontalAlignment::Stretch);
+            ui::on_click(later_btn, [this]() {
+                hide_account_card();
+                navigate(ui::Route::Library, "watch_later");
+            });
+            shortcuts.Children().Append(profile_btn);
+            shortcuts.Children().Append(later_btn);
+            body.Children().Append(shortcuts);
+        }
 
         TextBlock hint = ui::text(
             logged_in ? "收藏、稍后观看与观看记录会同步到站点账号。"
