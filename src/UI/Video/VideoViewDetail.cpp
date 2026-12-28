@@ -269,7 +269,7 @@ void VideoView::resume_choice_(int mode) {
 }
 
 void VideoView::save_progress_now_(bool force) {
-    if (!remember_progress_ || !video_loaded_ || code_.empty()) return;
+    if (!video_loaded_ || code_.empty()) return;
     if (!media_ready_ || !player_) {
         if (!force) return;
     }
