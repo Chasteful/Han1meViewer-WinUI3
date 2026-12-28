@@ -69,6 +69,7 @@ void VideoView::OnNavigatedFrom() {
     bool was_alive = alive_.exchange(false);
     if (!was_alive) return;
 
+    stop_media_probe_();
     save_progress_now_(true);
 
     // Leave any presentation mode before the page goes away; the host would otherwise keep the
@@ -321,7 +322,17 @@ void VideoView::build_player_ui_() {
     stats_text_ = text("", 11.5, false, false);
     stats_text_.Foreground(brush(0xFFFFFF, 0.94));
     stats_text_.FontFamily(winrt::Microsoft::UI::Xaml::Media::FontFamily(L"Consolas"));
-    stats_backdrop_.Child(stats_text_);
+    stats_text_.TextWrapping(TextWrapping::Wrap);
+    stats_text_.IsTextSelectionEnabled(true);
+    ScrollViewer stats_scroller{};
+    stats_scroller.Content(stats_text_);
+    stats_scroller.MaxWidth(520.0);
+    stats_scroller.MaxHeight(360.0);
+    stats_scroller.HorizontalScrollBarVisibility(ScrollBarVisibility::Disabled);
+    stats_scroller.HorizontalScrollMode(ScrollMode::Disabled);
+    stats_scroller.VerticalScrollBarVisibility(ScrollBarVisibility::Auto);
+    stats_scroller.VerticalScrollMode(ScrollMode::Auto);
+    stats_backdrop_.Child(stats_scroller);
     player_stage_.Children().Append(stats_backdrop_);
 
     // Top bar shown in theater / fullscreen / compact mode.

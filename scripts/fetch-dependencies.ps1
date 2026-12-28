@@ -2,14 +2,14 @@
 .SYNOPSIS
   Restores the pinned third-party dependencies before building Han1meViewer.
 .DESCRIPTION
-  Uses the current curl, Lexbor and nlohmann/json files when present. Otherwise
-  downloads official releases into build\dependencies, verifies their SHA-256
-  and installs into third_party, preserving any unrelated local files. No
+  Uses the current curl, Lexbor, nlohmann/json and MediaInfo files when present.
+  Otherwise downloads official releases into build\dependencies, verifies their
+  SHA-256 and installs into third_party, preserving any unrelated local files. No
   administrator privileges or package manager are required.
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'lexbor', 'curl', 'json')]
+    [ValidateSet('all', 'lexbor', 'curl', 'json', 'mediainfo')]
     [string]$Dependency = 'all',
     # Template with exactly one {url} placeholder, e.g. 'https://gh-proxy.com/{url}'.
     # An empty string uses the official URLs directly.
@@ -98,8 +98,9 @@ function Expand-CheckedZip([string]$ZipFile, [string]$Prefix, [string]$Destinati
                 throw "Unexpected path in $ZipFile`: $($entry.FullName)"
             }
             if ($parts -contains '') { continue } # rooted directory entry
-            if (-not $entry.FullName.StartsWith($Prefix + '/')) { continue }
-            $parts = @($parts | Select-Object -Skip $Prefix.Split('/').Count)
+            if ($Prefix -and -not $entry.FullName.StartsWith($Prefix + '/')) { continue }
+            $skipCount = if ($Prefix) { $Prefix.Split('/').Count } else { 0 }
+            $parts = @($parts | Select-Object -Skip $skipCount)
             if ($parts.Count -eq 0 -or ($entry.Name -eq '' -and $entry.Length -ne 0)) {
                 throw "Unexpected file in archive root: $($entry.FullName)"
             }
@@ -333,14 +334,38 @@ function Install-Curl {
     }
 }
 
+function Install-MediaInfo {
+    $release = '26.12'
+    $files = @('MediaInfo.dll', 'Developers\Source\MediaInfoDLL\MediaInfoDLL.h', 'Developers\License.html')
+    if (Test-Install 'mediainfo' $release $files) { return }
+    $archive = Get-CheckedFile 'https://mediaarea.net/download/binary/libmediainfo0/26.12/MediaInfo_DLL_26.12_Windows_x64_WithoutInstaller.zip' 'MediaInfo_DLL_26.12_Windows_x64_WithoutInstaller.zip' '846DC9C028CE8CA986B9123D20D0F62BD96F8ECF79BB0D0020C7AA106796121D'
+    $stage = New-Stage 'mediainfo'
+    try {
+        # The official archive keeps the x64 runtime at its root and headers
+        # under Developers/. Only the runtime, the C API header used as
+        # reference and the upstream license are installed.
+        $payload = @('MediaInfo.dll', 'Developers/Source/MediaInfoDLL/MediaInfoDLL.h', 'Developers/License.html')
+        Expand-CheckedZip $archive '' $stage $payload
+        if ((Get-Sha256 (Join-Path $stage 'MediaInfo.dll')) -ne 'D5FE387E534DE8DF0AF48CB8CA0E6B271F80B0A6BA9711BAF7806BC9CB2CB05F' -or
+            (Get-Sha256 (Join-Path $stage 'Developers\Source\MediaInfoDLL\MediaInfoDLL.h')) -ne '7A5FB166D8FF78B3AFE9F1EFDDC001819746553CC81C13BEE71B14C005625C34' -or
+            (Get-Sha256 (Join-Path $stage 'Developers\License.html')) -ne 'F2053049E519672DFAF798A874652C7BBD82163D1E1B3811F2840D008448C16C') {
+            throw 'Official MediaInfo archive contents do not match the pinned release.'
+        }
+        Invoke-StagedInstall (Join-Path $thirdParty 'mediainfo') $stage { } $release
+        Write-Host 'Restored MediaInfo 26.12'
+    } finally { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 function Invoke-DependencyRestore {
     if (-not (Test-Path -LiteralPath $cache -PathType Container)) { New-Item -ItemType Directory -Path $cache -Force | Out-Null }
     if ($Dependency -eq 'curl') { Install-Curl; return }
     if ($Dependency -eq 'lexbor') { Install-Lexbor; return }
     if ($Dependency -eq 'json') { Install-Nlohmann; return }
+    if ($Dependency -eq 'mediainfo') { Install-MediaInfo; return }
     Install-Curl
     Install-Lexbor
     Install-Nlohmann
+    Install-MediaInfo
 }
 
 $rootBytes = [Text.Encoding]::UTF8.GetBytes($repoRoot.TrimEnd('\').ToLowerInvariant())

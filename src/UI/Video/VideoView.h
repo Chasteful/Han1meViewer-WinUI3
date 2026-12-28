@@ -9,6 +9,7 @@
 #include "hanime/Models.h"
 #include "hanime/Error.h"
 #include "hanime/Service.h"
+#include "MediaInfoProbe.h"
 
 #include <winrt/Windows.Media.Core.h>
 #include <winrt/Windows.Media.Playback.h>
@@ -112,6 +113,9 @@ private:
     void set_picture_mode_(int mode);
     void toggle_stats_();
     void update_stats_text_();
+    void start_media_probe_(const std::string& url);
+    void stop_media_probe_();
+    void apply_media_probe_(uint64_t generation, video::MediaInfoReport report);
     void sync_speed_ui_();
     void sync_picture_ui_();
     void update_context_state_();
@@ -290,6 +294,11 @@ private:
     bool suppress_speed_ = false;
     bool suppress_picture_ = false;
     bool stats_visible_ = false;
+    std::shared_ptr<video::MediaInfoProbe> media_probe_;
+    uint64_t media_probe_generation_ = 0;
+    bool media_probe_loading_ = false;
+    video::MediaInfoReport media_probe_report_;
+    std::string media_probe_error_;
     bool slider_dragging_ = false;
     bool suppress_progress_ = false;
     bool slider_resume_after_drag_ = false;

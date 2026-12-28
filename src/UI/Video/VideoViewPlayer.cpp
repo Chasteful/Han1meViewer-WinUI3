@@ -482,7 +482,6 @@ void VideoView::set_playback_rate_(double rate) {
     } catch (...) {
     }
     sync_speed_ui_();
-    update_stats_text_();
     toast_("播放倍速 " + rate_label(rate));
 }
 
@@ -501,7 +500,6 @@ void VideoView::set_volume_(double value) {
         }
     }
     update_context_state_();
-    update_stats_text_();
 }
 
 void VideoView::toggle_mute_() {
@@ -511,7 +509,6 @@ void VideoView::toggle_mute_() {
     } catch (...) {
     }
     update_context_state_();
-    update_stats_text_();
 }
 
 void VideoView::set_picture_mode_(int mode) {
@@ -526,7 +523,6 @@ void VideoView::set_picture_mode_(int mode) {
     } catch (...) {
     }
     sync_picture_ui_();
-    update_stats_text_();
 }
 
 void VideoView::toggle_stats_() {
@@ -537,6 +533,45 @@ void VideoView::toggle_stats_() {
     }
     update_stats_text_();
     update_context_state_();
+}
+
+void VideoView::start_media_probe_(const std::string& url) {
+    if (media_probe_) media_probe_->cancel();
+    media_probe_.reset();
+    const uint64_t generation = ++media_probe_generation_;
+    media_probe_loading_ = true;
+    media_probe_report_ = {};
+    media_probe_error_.clear();
+    update_stats_text_();
+
+    std::weak_ptr<VideoView> weak = weak_from_this();
+    media_probe_ = MediaInfoProbe::start(url, [weak, generation](MediaInfoReport report) {
+        ui_post([weak, generation, report = std::move(report)]() mutable {
+            if (auto self = weak.lock()) {
+                if (self->alive_.load()) self->apply_media_probe_(generation, std::move(report));
+            }
+        });
+    });
+}
+
+void VideoView::stop_media_probe_() {
+    if (media_probe_) media_probe_->cancel();
+    media_probe_.reset();
+    ++media_probe_generation_;
+    media_probe_loading_ = false;
+}
+
+void VideoView::apply_media_probe_(uint64_t generation, MediaInfoReport report) {
+    if (generation != media_probe_generation_) return;
+    media_probe_loading_ = false;
+    media_probe_report_ = {};
+    media_probe_error_.clear();
+    if (report.ok) {
+        media_probe_report_ = std::move(report);
+    } else {
+        media_probe_error_ = report.error.empty() ? "未能解析该播放线路的媒体信息" : report.error;
+    }
+    update_stats_text_();
 }
 
 void VideoView::update_stats_text_() {
@@ -550,28 +585,21 @@ void VideoView::update_stats_text_() {
             } catch (...) {
             }
         }
-        os << "状态：" << (media_failed_ ? "加载失败" : (media_ready_ ? (playing ? "播放中" : "已暂停") : "缓冲中"));
-        std::string title = (video_.chinese_title && !video_.chinese_title->empty()) ? *video_.chinese_title : video_.title;
-        if (title.empty()) title = code_;
-        if (!title.empty()) os << "\n标题：" << title;
-        os << "\n清晰度：" << (quality_index_ <= 0 ? "自动" : ("线路 " + std::to_string(quality_index_)));
-        if (player_) {
-            uint32_t w = 0, h = 0;
-            try {
-                w = player_.PlaybackSession().NaturalVideoWidth();
-                h = player_.PlaybackSession().NaturalVideoHeight();
-            } catch (...) {
+
+        if (media_probe_loading_) {
+            os << "\n正在后台解析当前播放线路的媒体信息…";
+        } else if (!media_probe_error_.empty()) {
+            os << "\n解析失败：" << media_probe_error_;
+        } else if (!media_probe_report_.sections.empty()) {
+            for (const auto& section : media_probe_report_.sections) {
+                os << "\n";
+                for (const auto& field : section.fields) {
+                    os << "\n" << field.label << "：" << field.value;
+                }
             }
-            if (w > 0 && h > 0) os << "    " << w << "×" << h;
+        } else {
+            os << "\n暂无媒体信息";
         }
-        const double pos = current_position_();
-        const double dur = current_duration_();
-        os << "\n进度：" << format_duration(static_cast<int64_t>(std::max(0.0, pos))) << " / "
-           << format_duration(static_cast<int64_t>(std::max(0.0, dur))) << "  ("
-           << std::fixed << std::setprecision(1) << (dur > 0.0 ? std::min(100.0, 100.0 * pos / dur) : 0.0) << "%)";
-        os << "\n倍速：" << rate_label(playback_rate_) << "    音量："
-           << (muted_ ? std::string("静音") : std::to_string(static_cast<int>(std::lround(volume_ * 100.0))) + "%");
-        os << "\n画面：" << (picture_mode_ == 1 ? "填充裁切" : (picture_mode_ == 2 ? "拉伸铺满" : "适应画面"));
         stats_text_.Text(hs(os.str()));
     } catch (...) {
     }
@@ -1357,6 +1385,9 @@ void VideoView::ensure_player_() {
 void VideoView::start_source_(bool keep_position) {
     const auto& sources = current_sources_();
     if (sources.empty()) {
+        stop_media_probe_();
+        media_probe_report_ = {};
+        media_probe_error_.clear();
         media_ready_ = false;
         show_media_error_("没有可用的播放线路，请稍后重试。");
         return;
@@ -1366,6 +1397,9 @@ void VideoView::start_source_(bool keep_position) {
     if (idx < 1) idx = 1;
     const VideoSource& source = sources[static_cast<size_t>(idx - 1)];
     if (source.link.empty()) {
+        stop_media_probe_();
+        media_probe_report_ = {};
+        media_probe_error_.clear();
         media_ready_ = false;
         show_media_error_("这个播放线路缺少地址，请切换清晰度后重试。");
         return;
@@ -1396,6 +1430,7 @@ void VideoView::start_source_(bool keep_position) {
         url = host().media().proxify(source.link);
     } catch (...) {
     }
+    start_media_probe_(url);
     try {
         player_.Source(MediaSource::CreateFromUri(Uri(hs(url))));
         player_.AutoPlay(true);
