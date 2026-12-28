@@ -15,6 +15,7 @@ namespace hanime::ui::video {
 
 using winrt::Microsoft::UI::Xaml::GridLength;
 using winrt::Microsoft::UI::Xaml::UIElement;
+using winrt::Microsoft::UI::Xaml::Controls::Border;
 using winrt::Microsoft::UI::Xaml::Controls::Button;
 using winrt::Microsoft::UI::Xaml::Controls::ColumnDefinition;
 using winrt::Microsoft::UI::Xaml::Controls::FontIcon;
@@ -44,13 +45,19 @@ Geometry thumb_geometry(bool thumbs_up, bool filled);
 void paint_rating_half(const Button& button, const PathIcon& icon_element, const TextBlock& label,
                        bool like_side, bool selected);
 Button make_rating_half(bool like_side, PathIcon& out_icon, TextBlock& out_label);
+// Hairline between the like and dislike halves, ported from hanime1's .like-buttons-divider.
+Border make_rating_divider();
+// Like caption split into the white Bold percentage and the muted regular count.
+void set_rating_caption(const TextBlock& label, const std::string& percent, const std::string& count);
 
 // Transparent text link: accent on hover, underlined while hovered unless `underline` is false.
 Button text_link_button(std::string label, double font_size = 13.0, bool bold = false,
                         bool muted = false, bool underline = false);
 
-// Flat text tab; the active one is accent-coloured. Keeps the same font weight in both states.
+// Flat text tab; the active one is bold. The weight change is done by cross-fading a Regular
+// and a Bold TextBlock over 300 ms (FontWeight itself is not animatable).
 Button tab_text_button(std::string label, bool active);
+void set_tab_active(const Button& tab, bool active);
 
 // ---- Overlay chrome helpers -------------------------------------------------------------
 

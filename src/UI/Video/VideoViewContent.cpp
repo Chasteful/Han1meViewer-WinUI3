@@ -135,12 +135,7 @@ UIElement VideoView::build_actions_() {
     rating.Height(32);
     rating.VerticalAlignment(VerticalAlignment::Center);
     rating.Children().Append(favorite_button_);
-    Border rating_divider;
-    rating_divider.Width(1);
-    rating_divider.Height(32);
-    rating_divider.Background(brush(palette().text_muted));
-    rating_divider.Opacity(0.35);
-    rating.Children().Append(rating_divider);
+    rating.Children().Append(make_rating_divider());
     rating.Children().Append(dislike_button_);
     actions.Children().Append(rating);
 
@@ -670,17 +665,33 @@ UIElement VideoView::build_tags_() {
         b.MinWidth(0);
         b.Padding(Thickness{10, 4, 10, 5});
         b.CornerRadius(CornerRadius{14, 14, 14, 14});
-        b.Background(brush(pal.chip));
-        b.Foreground(brush(pal.text));
-        b.BorderBrush(brush(pal.border));
         b.BorderThickness(Thickness{1, 1, 1, 1});
         b.HorizontalAlignment(HorizontalAlignment::Left);
         b.VerticalAlignment(VerticalAlignment::Center);
         auto res = b.Resources();
+        res.Insert(box_value(L"ButtonBackground"), brush(pal.chip));
         res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(pal.chip_hover));
         res.Insert(box_value(L"ButtonBackgroundPressed"), brush(pal.chip_pressed));
+        res.Insert(box_value(L"ButtonBackgroundDisabled"), brush(pal.chip));
+        res.Insert(box_value(L"ButtonForeground"), brush(pal.text));
+        res.Insert(box_value(L"ButtonForegroundPointerOver"), brush(pal.text));
+        res.Insert(box_value(L"ButtonForegroundPressed"), brush(pal.text));
+        res.Insert(box_value(L"ButtonForegroundDisabled"), brush(pal.text_muted));
+        res.Insert(box_value(L"ButtonBorderBrush"), brush(pal.border));
         res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(pal.border));
         res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(pal.border));
+        res.Insert(box_value(L"ButtonBorderBrushDisabled"), brush(pal.border));
+        // The default Button template cross-fades ContentPresenter.Background. Animating the
+        // translucent chip colour to the opaque hover colour and back flashes the chip white,
+        // so drop just this transition and let the state brushes change instantly.
+        b.Loaded([](IInspectable const& sender, RoutedEventArgs const&) {
+            const Button button = sender.as<Button>();
+            if (VisualTreeHelper::GetChildrenCount(button) == 0) return;
+            if (auto presenter =
+                    VisualTreeHelper::GetChild(button, 0).try_as<ContentPresenter>()) {
+                presenter.BackgroundTransition(nullptr);
+            }
+        });
         // Tags shown on the site include game and character names that are not in the
         // tag-filter option list, so search them as a keyword instead of a tag filter.
         on_click(b, [weak, tag]() {
@@ -825,15 +836,10 @@ void VideoView::set_info_tab_(bool related) {
     try {
         if (comments_panel_) comments_panel_.Visibility(related ? Visibility::Collapsed : Visibility::Visible);
         if (related_panel_) related_panel_.Visibility(related ? Visibility::Visible : Visibility::Collapsed);
-        const auto pal = palette();
-        // Only the colour changes on selection; the font weight must stay put or the CJK
-        // label switches faces and its glyph height/stroke rendering jumps (see tab_text_button).
-        auto paint = [&pal](Button b, bool active) {
-            if (!b) return;
-            b.Foreground(brush(active ? pal.accent : pal.text_muted));
-        };
-        paint(comments_tab_button_, !related);
-        paint(related_tab_button_, related);
+        // The tab widget owns its two text layers; flipping active cross-fades Regular to Bold
+        // over 300 ms (see tab_text_button).
+        set_tab_active(comments_tab_button_, !related);
+        set_tab_active(related_tab_button_, related);
     } catch (...) {
     }
 }

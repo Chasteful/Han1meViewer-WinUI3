@@ -100,48 +100,6 @@ std::vector<OptionItem> make_artist_sort_choices() {
     };
 }
 
-// Same compact category button used by the video search toolbar: a caption plus a chevron,
-// opening a MenuFlyout with the available choices.
-Button make_category_button(const std::string& label, TextBlock* label_out = nullptr,
-                            FontIcon* chevron_out = nullptr) {
-    Button b;
-    b.Height(40);
-    b.MinWidth(0);
-    b.MinHeight(0);
-    b.Padding(Thickness{14, 0, 12, 0});
-    b.CornerRadius(CornerRadius{6, 6, 6, 6});
-    b.VerticalAlignment(VerticalAlignment::Center);
-    b.HorizontalAlignment(HorizontalAlignment::Left);
-    b.Background(brush(palette().surface));
-    b.BorderBrush(brush(palette().border));
-    b.BorderThickness(Thickness{1, 1, 1, 1});
-    auto res = b.Resources();
-    res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(palette().surface_alt));
-    res.Insert(box_value(L"ButtonBackgroundPressed"), brush(palette().chip_pressed));
-    res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(palette().border));
-    res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(palette().border));
-
-    StackPanel content;
-    content.Orientation(Orientation::Horizontal);
-    content.Spacing(8);
-    content.VerticalAlignment(VerticalAlignment::Center);
-    TextBlock caption = text(label, 13.5, false, false);
-    caption.Foreground(brush(palette().text));
-    caption.VerticalAlignment(VerticalAlignment::Center);
-    caption.TextWrapping(TextWrapping::NoWrap);
-    FontIcon chevron;
-    chevron.Glyph(glyph(0xE70D));
-    chevron.FontSize(10);
-    chevron.Foreground(brush(palette().text));
-    chevron.VerticalAlignment(VerticalAlignment::Center);
-    content.Children().Append(caption);
-    content.Children().Append(chevron);
-    b.Content(content);
-    if (label_out) *label_out = caption;
-    if (chevron_out) *chevron_out = chevron;
-    return b;
-}
-
 // The Search route carries artist mode as "?type=artist[&query=...]". A raw string is treated as
 // the keyword directly, which keeps make_artist_search_view convenient to call on its own.
 std::string artist_query_from_param(const std::string& param) {
@@ -647,15 +605,16 @@ private:
         genre_button.Content(genre_content);
         bar.Children().Append(genre_button);
 
-        Button sort_button = make_category_button("排序方式");
+        Button sort_button = ui::button("排序方式", false, 13.5);
         Grid::SetColumn(sort_button, 1);
         bar.Children().Append(sort_button);
 
         TextBox keyword;
         keyword.PlaceholderText(hs("搜索"));
         keyword.FontSize(14.5);
-        keyword.Height(40);
-        keyword.Padding(Thickness{38, 8, 38, 8});
+        keyword.Height(32);
+        keyword.Padding(Thickness{32, 4, 12, 0});
+        keyword.VerticalContentAlignment(VerticalAlignment::Center);
         keyword.CornerRadius(CornerRadius{6, 6, 6, 6});
         keyword.VerticalAlignment(VerticalAlignment::Center);
         keyword.Text(hs(initial_query_));
@@ -675,8 +634,8 @@ private:
         search_host.VerticalAlignment(VerticalAlignment::Center);
         search_host.Children().Append(keyword);
         Button search_button = icon_button(L"\uE721", L"搜索");
-        search_button.Width(38);
-        search_button.Height(40);
+        search_button.Width(30);
+        search_button.Height(32);
         search_button.CornerRadius(CornerRadius{6, 0, 0, 6});
         search_button.HorizontalAlignment(HorizontalAlignment::Left);
         search_button.VerticalAlignment(VerticalAlignment::Center);

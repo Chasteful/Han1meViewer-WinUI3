@@ -75,18 +75,19 @@ void VideoView::update_action_ui_() {
             subscribe_button_.IsEnabled(!subscribe_busy_);
         }
         if (favorite_button_) {
-            std::string caption;
+            std::string percent;
+            std::string count;
             if (favorite_busy_) {
-                caption = "处理中…";
+                percent = "处理中…";
             } else if (video_.like_percent) {
-                caption = std::to_string(*video_.like_percent) + "%";
+                percent = std::to_string(*video_.like_percent) + "%";
                 if (video_.like_total && *video_.like_total > 0) {
-                    caption += " (" + std::to_string(*video_.like_total) + ")";
+                    count = "(" + std::to_string(*video_.like_total) + ")";
                 }
             } else {
-                caption = video_.is_fav ? "已点赞" : "点赞";
+                percent = video_.is_fav ? "已点赞" : "点赞";
             }
-            if (favorite_label_) favorite_label_.Text(hs(caption));
+            set_rating_caption(favorite_label_, percent, count);
             if (favorite_icon_) favorite_icon_.Data(thumb_geometry(true, video_.is_fav));
             paint_rating_half(favorite_button_, favorite_icon_, favorite_label_, true, video_.is_fav);
             favorite_button_.IsEnabled(!favorite_busy_ && !dislike_busy_);

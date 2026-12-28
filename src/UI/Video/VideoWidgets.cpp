@@ -2,11 +2,15 @@
 #include "VideoWidgets.h"
 #include "VideoSupport.h"
 
+#include <winrt/Microsoft.UI.Xaml.Documents.h>
+
 #include <algorithm>
+#include <chrono>
 #include <string>
 
 using namespace winrt::Microsoft::UI::Xaml;
 using namespace winrt::Microsoft::UI::Xaml::Controls;
+using namespace winrt::Microsoft::UI::Xaml::Documents;
 using namespace winrt::Microsoft::UI::Xaml::Media;
 using winrt::Windows::Foundation::IInspectable;
 using winrt::box_value;
@@ -173,6 +177,12 @@ Geometry thumb_geometry(bool thumbs_up, bool filled) {
 PathIcon make_thumb_icon(bool thumbs_up, bool filled) {
     PathIcon ic;
     ic.Data(thumb_geometry(thumbs_up, filled));
+    // The Material glyphs live on a 24x24 canvas and the outlined thumb-up reaches x=24.
+    // PathIcon passes the geometry to a Path with Stretch=None, so without an explicit box the
+    // Path is laid out at the glyph bounds' size and the rightmost unit is clipped. Give it a
+    // 25x25 slot so the full canvas (plus a hair of slack) is inside the render bounds.
+    ic.Width(25);
+    ic.Height(25);
     ic.HorizontalAlignment(HorizontalAlignment::Center);
     ic.VerticalAlignment(VerticalAlignment::Center);
     return ic;
@@ -180,7 +190,7 @@ PathIcon make_thumb_icon(bool thumbs_up, bool filled) {
 
 // PathIcon hands its geometry straight to a Path whose Stretch stays None, so the Material
 // glyphs (drawn on a 24x24 canvas) would be cropped by a 16x16 PathIcon box. Keep the icon at
-// its natural size and let a 16x16 Viewbox fit the whole glyph.
+// its natural 25x25 size and let a 16x16 Viewbox fit the whole glyph.
 Viewbox wrap_thumb_icon(const PathIcon& icon_element) {
     Viewbox frame;
     frame.Width(16);
@@ -204,18 +214,40 @@ void paint_rating_half(const Button& button, const PathIcon& icon_element, const
     const PaletteColor hover = like_side ? pal.success_hover : pal.danger_hover;
     const PaletteColor pressed = like_side ? pal.success_pressed : pal.danger_pressed;
     const PaletteColor bg = selected ? (like_side ? pal.success_soft : pal.danger_soft) : pal.surface_alt;
-    const PaletteColor fg = selected ? accent : pal.text_muted;
-    if (icon_element) icon_element.Foreground(brush(fg));
-    if (label) label.Foreground(brush(fg));
+    const PaletteColor icon_fg = selected ? accent : pal.text_muted;
+    const PaletteColor label_fg = selected ? accent : pal.text;
+    const PaletteColor count_fg = selected ? accent : pal.text_muted;
+    if (icon_element) icon_element.Foreground(brush(icon_fg));
+    if (label) {
+        label.Foreground(brush(label_fg));
+        label.FontWeight(winrt::Windows::UI::Text::FontWeights::Bold());
+        // The percentage run is white Bold; the (count) run stays muted Regular like the web
+        // version's #video-like-btn span. Both follow the accent while selected.
+        auto inlines = label.Inlines();
+        for (uint32_t i = 0; i < inlines.Size(); ++i) {
+            const auto run = inlines.GetAt(i).try_as<Run>();
+            if (!run) continue;
+            run.Foreground(brush(i == 0 ? label_fg : count_fg));
+            run.FontWeight(i == 0 ? winrt::Windows::UI::Text::FontWeights::Bold()
+                                  : winrt::Windows::UI::Text::FontWeights::Normal());
+        }
+    }
     button.Background(brush(bg));
-    button.Foreground(brush(fg));
+    button.Foreground(brush(icon_fg));
+    // Same pill outline as make_video_action_button, trimmed where the two halves and the
+    // divider meet so it reads as one shared border.
+    button.BorderBrush(brush(pal.border));
+    button.BorderThickness(like_side ? Thickness{1, 1, 0, 1} : Thickness{0, 1, 1, 1});
     auto res = button.Resources();
     res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(hover));
     res.Insert(box_value(L"ButtonBackgroundPressed"), brush(pressed));
     res.Insert(box_value(L"ButtonBackgroundDisabled"), brush(bg));
-    res.Insert(box_value(L"ButtonForegroundPointerOver"), brush(fg));
-    res.Insert(box_value(L"ButtonForegroundPressed"), brush(fg));
+    res.Insert(box_value(L"ButtonForegroundPointerOver"), brush(icon_fg));
+    res.Insert(box_value(L"ButtonForegroundPressed"), brush(icon_fg));
     res.Insert(box_value(L"ButtonForegroundDisabled"), brush(pal.text_muted));
+    res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(pal.border));
+    res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(pal.border));
+    res.Insert(box_value(L"ButtonBorderBrushDisabled"), brush(pal.border));
 }
 
 Button make_rating_half(bool like_side, PathIcon& out_icon, TextBlock& out_label) {
@@ -240,9 +272,9 @@ Button make_rating_half(bool like_side, PathIcon& out_icon, TextBlock& out_label
         content.VerticalAlignment(VerticalAlignment::Center);
         content.Children().Append(wrap_thumb_icon(out_icon));
         out_label = text(std::string{}, 12.0, false, false);
-        out_label.FontWeight(winrt::Windows::UI::Text::FontWeights::Medium());
         out_label.CharacterSpacing(42);
         out_label.VerticalAlignment(VerticalAlignment::Center);
+        set_rating_caption(out_label, std::string{}, std::string{});
         content.Children().Append(out_label);
         b.Content(content);
         b.Padding(Thickness{10, 6, 8, 6});
@@ -256,6 +288,32 @@ Button make_rating_half(bool like_side, PathIcon& out_icon, TextBlock& out_label
     }
     paint_rating_half(b, out_icon, out_label, like_side, false);
     return b;
+}
+
+Border make_rating_divider() {
+    // hanime1.me: .like-buttons-divider { color: hsla(0, 0%, 100%, .2); transform: scale(.5, 2); }
+    // The site draws a "|" glyph and stretches it into a hairline about as tall as the pill's
+    // content. A 1x20 Border reproduces that at this pill's 32px height; use the palette's text
+    // so it is 20% white on the dark theme and still visible on the light one.
+    Border divider;
+    divider.Width(1);
+    divider.Height(20);
+    divider.Background(brush(palette().text));
+    divider.Opacity(0.2);
+    divider.VerticalAlignment(VerticalAlignment::Center);
+    return divider;
+}
+
+void set_rating_caption(const TextBlock& label, const std::string& percent, const std::string& count) {
+    if (!label) return;
+    auto inlines = label.Inlines();
+    inlines.Clear();
+    Run percent_run;
+    percent_run.Text(hs(percent));
+    Run count_run;
+    count_run.Text(hs(count.empty() ? std::string{} : " " + count));
+    inlines.Append(percent_run);
+    inlines.Append(count_run);
 }
 
 // Transparent text link: accent on hover, underlined while hovered unless `underline` is false.
@@ -300,25 +358,86 @@ Button text_link_button(std::string label, double font_size, bool bold, bool mut
     return b;
 }
 
-// A flat text tab; the active one is accent-coloured. Keep the same font weight in both
-// states: "SemiBold" has no CJK face in Microsoft YaHei UI, so DirectWrite falls back to the
-// real Bold face, whose glyphs at 15px are shorter and much heavier than Regular. Switching
-// weight on selection therefore makes the label look squashed and its strokes blotchy.
+// Flat text tab: the active label is real Bold, and XAML cannot interpolate FontWeight, so a
+// Regular and a Bold TextBlock are stacked in one grid and cross-faded over 300 ms. Both
+// layers pin the same family: Noto Sans SC has a real CJK weight axis with matching vertical
+// metrics, so switching weight does not change glyph height or mix Latin/CJK faces. Microsoft
+// YaHei UI is only the fallback for systems that do not ship Noto Sans SC; its Bold face is a
+// true face too, unlike the old SemiBold request that fell back from Latin to CJK Bold.
 Button tab_text_button(std::string label, bool active) {
     auto const pal = palette();
+    const FontFamily family{ L"Noto Sans SC, Microsoft YaHei UI" };
+
+    TextBlock regular = text(label, 15.0, false, false);
+    regular.FontFamily(family);
+    regular.FontWeight(winrt::Windows::UI::Text::FontWeights::Normal());
+    SolidColorBrush regular_brush = brush(pal.text_muted);
+    regular.Foreground(regular_brush);
+    regular.HorizontalAlignment(HorizontalAlignment::Center);
+
+    TextBlock bold = text(label, 15.0, false, false);
+    bold.FontFamily(family);
+    bold.FontWeight(winrt::Windows::UI::Text::FontWeights::Bold());
+    bold.Foreground(brush(pal.text));
+    bold.HorizontalAlignment(HorizontalAlignment::Center);
+
+    winrt::Microsoft::UI::Xaml::ScalarTransition fade;
+    fade.Duration(std::chrono::milliseconds(300));
+    regular.OpacityTransition(fade);
+    bold.OpacityTransition(fade);
+    regular.Opacity(active ? 0.0 : 1.0);
+    bold.Opacity(active ? 1.0 : 0.0);
+
+    Grid layers;
+    layers.HorizontalAlignment(HorizontalAlignment::Center);
+    layers.VerticalAlignment(VerticalAlignment::Center);
+    layers.Children().Append(regular);
+    layers.Children().Append(bold);
+
     Button b = ghost_button(std::move(label), 15.0);
+    b.Content(layers);
     b.Padding(Thickness{4, 6, 4, 6});
     b.MinWidth(0);
     b.Background(brush(0x000000, 0.0));
     b.BorderThickness(Thickness{0, 0, 0, 0});
-    b.Foreground(brush(active ? pal.accent : pal.text_muted));
+    b.Foreground(brush(active ? pal.text : pal.text_muted));
     b.FontWeight(winrt::Windows::UI::Text::FontWeights::Normal());
     auto res = b.Resources();
-    res.Insert(box_value(L"ButtonForegroundPointerOver"), brush(pal.accent));
-    res.Insert(box_value(L"ButtonForegroundPressed"), brush(pal.accent));
+    res.Insert(box_value(L"ButtonForegroundPointerOver"), brush(pal.text));
+    res.Insert(box_value(L"ButtonForegroundPressed"), brush(pal.text));
     res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(0x000000, 0.0));
     res.Insert(box_value(L"ButtonBackgroundPressed"), brush(0x000000, 0.0));
+
+    // The TextBlocks carry their own brushes, so reproduce the template's hover recolouring
+    // for the inactive (Regular) layer. The active layer is already pal.text.
+    b.PointerEntered([regular_brush](IInspectable const&,
+                                     winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&) {
+        try {
+            regular_brush.Color(palette().text.value);
+        } catch (...) {
+        }
+    });
+    b.PointerExited([regular_brush](IInspectable const&,
+                                    winrt::Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&) {
+        try {
+            regular_brush.Color(palette().text_muted.value);
+        } catch (...) {
+        }
+    });
     return b;
+}
+
+void set_tab_active(const Button& tab, bool active) {
+    if (!tab) return;
+    const auto layers = tab.Content().try_as<Grid>();
+    if (!layers) return;
+    const auto children = layers.Children();
+    if (children.Size() < 2) return;
+    const auto regular = children.GetAt(0).try_as<TextBlock>();
+    const auto bold = children.GetAt(1).try_as<TextBlock>();
+    if (!regular || !bold) return;
+    regular.Opacity(active ? 0.0 : 1.0);
+    bold.Opacity(active ? 1.0 : 0.0);
 }
 
 void style_overlay_button(Button const& b) {
