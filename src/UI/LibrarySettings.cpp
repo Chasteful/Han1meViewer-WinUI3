@@ -294,7 +294,7 @@ bool open_local_file(const std::string& path) {
 // Library view
 // ---------------------------------------------------------------------------------------------
 
-enum class LibraryTab { Download, WatchLater, Saves, Playlists, Online, LocalHistory };
+enum class LibraryTab { Download, WatchLater, Favorites, Playlists, Online, LocalHistory };
 enum class LoadPhase { Loading, Error, AuthRequired, Ready };
 
 std::string route_query_value(const std::string& param, const std::string& wanted) {
@@ -339,30 +339,30 @@ std::string route_query_value(const std::string& param, const std::string& wante
 
 LibraryTab library_tab_from_param(const std::string& param) {
     if (param == "downloads" || param == "download") return LibraryTab::Download;
-    if (param == "saves") return LibraryTab::Saves;
+    if (param == "favorites") return LibraryTab::Favorites;
     if (param == "playlists" || param.rfind("playlists?", 0) == 0) return LibraryTab::Playlists;
     if (param == "online") return LibraryTab::Online;
     if (param == "history" || param == "local_history") return LibraryTab::LocalHistory;
-    return LibraryTab::Download;
+    return LibraryTab::WatchLater;
 }
 
 const char* library_tab_param(LibraryTab tab) {
     switch (tab) {
         case LibraryTab::Download: return "downloads";
         case LibraryTab::WatchLater: return "watch_later";
-        case LibraryTab::Saves: return "saves";
+        case LibraryTab::Favorites: return "favorites";
         case LibraryTab::Playlists: return "playlists";
         case LibraryTab::Online: return "online";
         case LibraryTab::LocalHistory: return "history";
     }
-    return "downloads";
+    return "watch_later";
 }
 
 const char* library_tab_label(LibraryTab tab) {
     switch (tab) {
         case LibraryTab::Download: return "下载";
         case LibraryTab::WatchLater: return "稍后观看";
-        case LibraryTab::Saves: return "我的收藏";
+        case LibraryTab::Favorites: return "我的收藏";
         case LibraryTab::Playlists: return "播放列表";
         case LibraryTab::Online: return "在线观看记录";
         case LibraryTab::LocalHistory: return "本地观看记录";
@@ -374,7 +374,7 @@ const char* library_tab_title(LibraryTab tab) {
     switch (tab) {
         case LibraryTab::Download: return "下载";
         case LibraryTab::WatchLater: return "稍后观看";
-        case LibraryTab::Saves: return "我的收藏";
+        case LibraryTab::Favorites: return "我的收藏";
         case LibraryTab::Playlists: return "播放列表";
         case LibraryTab::Online: return "在线观看记录";
         case LibraryTab::LocalHistory: return "本地观看记录";
@@ -386,7 +386,7 @@ const char* library_tab_subtitle(LibraryTab tab) {
     switch (tab) {
         case LibraryTab::Download: return "保存在本机的离线影片；下载、暂停与进度都会自动记住。";
         case LibraryTab::WatchLater: return "保存在账号「稍后观看」列表中的影片。";
-        case LibraryTab::Saves: return "你收藏的影片会显示在这里。";
+        case LibraryTab::Favorites: return "你收藏的影片会显示在这里。";
         case LibraryTab::Playlists: return "你创建的播放列表，点击列表可查看其中的影片。";
         case LibraryTab::Online: return "站点记录的观看历史，可按最新、最热或最早排序，并删除单条记录。";
         case LibraryTab::LocalHistory: return "保存在本机的观看记录与播放进度；继续播放会从上次的位置开始。";
@@ -398,7 +398,7 @@ std::wstring library_tab_glyph(LibraryTab tab) {
     switch (tab) {
         case LibraryTab::Download: return L"\uE896";        // Download
         case LibraryTab::WatchLater: return L"\uE823";      // Recent (clock)
-        case LibraryTab::Saves: return L"\uE734";           // FavoriteStar
+        case LibraryTab::Favorites: return L"\uE734";           // FavoritesStar
         case LibraryTab::Playlists: return L"\uE8FD";       // List
         case LibraryTab::Online: return L"\uE774";          // Globe
         case LibraryTab::LocalHistory: return L"\uE81C";    // History
@@ -451,7 +451,7 @@ private:
     void toast_(const std::string& message);
     AppServices& services_() { return host().services(); }
 
-    LibraryTab tab_ = LibraryTab::Download;
+    LibraryTab tab_ = LibraryTab::WatchLater;
     LoadPhase phase_ = LoadPhase::Loading;
     bool header_built_ = false;
     bool detail_open_ = false;
@@ -577,7 +577,9 @@ void LibraryView::build_header_() {
     strip.Orientation(Orientation::Horizontal);
     strip.Spacing(2);
     std::weak_ptr<LibraryView> weak = weak_from_this();
-    const LibraryTab all_tabs[] = {LibraryTab::Download, LibraryTab::LocalHistory};
+    const LibraryTab all_tabs[] = {LibraryTab::Download, LibraryTab::WatchLater, LibraryTab::Favorites,
+                                   LibraryTab::Playlists,  LibraryTab::Online,
+                                   LibraryTab::LocalHistory};
     for (LibraryTab t : all_tabs) {
         const bool active = t == tab_;
         Button tab_button;
@@ -689,10 +691,7 @@ void LibraryView::load_() {
         };
 
         try {
-            if (tab == LibraryTab::WatchLater || tab == LibraryTab::Saves) {
-                // The site keeps two different lists: "saves" is 稍后观看 (watch later) while the
-                // liked videos shown under 我的收藏 live at user/{id}/likes. Desktop's
-                // MyListPage likewise requests kind "likes" for its favorites tab.
+            if (tab == LibraryTab::WatchLater || tab == LibraryTab::Favorites) {
                 MyListResult result = svc->get_my_list(
                     tab == LibraryTab::WatchLater ? "watch_later" : "likes", page);
                 ui_post([weak, id, result = std::move(result)]() mutable {
@@ -1502,7 +1501,7 @@ void LibraryView::sync_downloads_() {
 
 void LibraryView::render_video_list_() {
     std::weak_ptr<LibraryView> weak = weak_from_this();
-    const bool saves = tab_ == LibraryTab::Saves;
+    const bool saves = tab_ == LibraryTab::Favorites;
     StackPanel content;
     content.Spacing(10);
     content.Margin(Thickness{kPageSideMargin, 8, kPageSideMargin, 36});

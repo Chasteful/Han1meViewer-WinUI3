@@ -972,7 +972,7 @@ UserPage AppServices::get_user(const std::string& user_id, uint32_t page, UserSe
         path += "/playlists";
     } else if (section == UserSection::Histories) {
         path += "/histories";
-    } else if (section == UserSection::Saves) {
+    } else if (section == UserSection::Favorites) {
         path += "/saves";
     } else if (section == UserSection::Likes) {
         path += "/likes";

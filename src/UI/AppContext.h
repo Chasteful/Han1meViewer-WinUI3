@@ -24,7 +24,7 @@ public:
     virtual MediaProxy& media() = 0;
 
     // param: empty for Home/Settings; query string for Search; video code for Video;
-    // for Library: "watch_later" | "saves" | "playlists" | "online" | "history".
+    // for Library: "watch_later" | "favorites" | "playlists" | "online" | "history".
     virtual void navigate(Route route, const std::string& param = {}) = 0;
     virtual void open_video(const std::string& video_code) = 0;
     virtual void open_search(const std::string& query = {}) = 0;

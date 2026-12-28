@@ -400,7 +400,7 @@ private:
         if (closed_) return;
         ui::ui_log("navigate_impl route=" + std::to_string(static_cast<int>(route)) + " param=" + raw_param);
         std::string param = raw_param;
-        if (route == ui::Route::Library && param.empty()) param = "downloads";
+        if (route == ui::Route::Library && param.empty()) param = "watch_later";
         if (record && has_current_ && (route != current_route_ || param != current_param_)) {
             back_stack_.emplace_back(current_route_, current_param_);
             forward_stack_.clear();
@@ -713,6 +713,10 @@ private:
         add_nav("首页", L"\uE80F", ui::Route::Home, {});
         add_nav("搜索", L"\uE721", ui::Route::Search, {});
         add_nav("下载", L"\uE896", ui::Route::Library, "downloads");
+        add_nav("稍后观看", L"\uE728", ui::Route::Library, "watch_later");
+        add_nav("我的收藏", L"\uE734", ui::Route::Library, "favorites");
+        add_nav("播放列表", L"\uE8FD", ui::Route::Library, "playlists");
+        add_nav("在线观看记录", L"\uE81C", ui::Route::Library, "online");
         add_nav("本地观看记录", L"\uE823", ui::Route::Library, "history");
 
         {

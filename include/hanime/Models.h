@@ -200,7 +200,7 @@ struct UserAccount {
     bool email_editable = false;
 };
 
-enum class UserSection { Home, Videos, Playlists, Histories, Saves, Likes, Comments };
+enum class UserSection { Home, Videos, Playlists, Histories, Favorites, Likes, Comments };
 enum class UserSort { Latest, Popular, Oldest };
 enum class UserFilter { Video, Comment, Reply, All };
 

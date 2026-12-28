@@ -104,7 +104,7 @@ struct TabControl {
     Border indicator{nullptr};
 };
 
-enum class UserTabKind { Home, Videos, Playlists, Histories, Saves, Likes, Comments };
+enum class UserTabKind { Home, Videos, Playlists, Histories, Favorites, Likes, Comments };
 
 struct UserTabDef {
     UserTabKind kind;
@@ -116,7 +116,7 @@ UserSection section_for(UserTabKind kind) {
         case UserTabKind::Videos: return UserSection::Videos;
         case UserTabKind::Playlists: return UserSection::Playlists;
         case UserTabKind::Histories: return UserSection::Histories;
-        case UserTabKind::Saves: return UserSection::Saves;
+        case UserTabKind::Favorites: return UserSection::Favorites;
         case UserTabKind::Likes: return UserSection::Likes;
         case UserTabKind::Comments: return UserSection::Comments;
         default: return UserSection::Home;
@@ -952,7 +952,7 @@ private:
         if (own) {
             tab_defs_ = {
                 {UserTabKind::Home, "首页"},       {UserTabKind::Histories, "观看记录"},
-                {UserTabKind::Saves, "稍后观看"},  {UserTabKind::Likes, "点赞"},
+                {UserTabKind::Favorites, "稍后观看"},  {UserTabKind::Likes, "点赞"},
                 {UserTabKind::Comments, "评论与回复"}, {UserTabKind::Playlists, "播放清单"},
             };
         } else {
@@ -995,7 +995,7 @@ private:
                 else render_activity_tab_(state, active_tab_, kind);
                 break;
             case UserTabKind::Histories:
-            case UserTabKind::Saves:
+            case UserTabKind::Favorites:
             case UserTabKind::Videos:
                 render_video_tab_(state, active_tab_, true);
                 break;
@@ -1067,7 +1067,7 @@ private:
         const bool own = kind == UserTabKind::Home && tab_defs_.size() > 3;
         if (own) {
             carousel("观看记录", state.data.histories, tab_for(UserTabKind::Histories));
-            carousel("稍后观看", state.data.saves, tab_for(UserTabKind::Saves));
+            carousel("稍后观看", state.data.saves, tab_for(UserTabKind::Favorites));
             carousel("点赞的视频", state.data.likes, tab_for(UserTabKind::Likes));
             if (!state.data.playlists.empty()) {
                 const size_t count = std::min(state.data.playlists.size(), kHomePreviewLimit);
@@ -1109,7 +1109,7 @@ private:
         const char* empty = "这个用户还没有投稿作品。";
         if (kind == UserTabKind::Histories) {
             empty = "还没有观看记录。";
-        } else if (kind == UserTabKind::Saves) {
+        } else if (kind == UserTabKind::Favorites) {
             empty = "稍后观看列表为空。";
         } else if (kind == UserTabKind::Likes) {
             empty = "还没有点赞的视频。";
