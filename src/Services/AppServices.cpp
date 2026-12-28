@@ -866,11 +866,22 @@ SessionInfo AppServices::logout() {
 }
 
 HomePage AppServices::get_home() {
-    std::lock_guard<std::recursive_mutex> lock(impl_->mu);
     Impl& d = *impl_;
-    const Impl::Page page = d.fetch_html(d.base_url + "/");
+    // Fetch outside the service mutex: the homepage request runs concurrently with window
+    // construction, and UI callers such as session()/get_settings() must not block behind a
+    // slow network transfer. The HTTP client serialises transfers internally.
+    std::string base;
+    {
+        std::lock_guard<std::recursive_mutex> lock(d.mu);
+        base = d.base_url;
+    }
+    const Impl::Page page = d.fetch_html(base + "/");
     HomePage home = parser::parse_home(page.html, page.final_url);
-    d.session = Impl::session_from_home(home);
+    {
+        std::lock_guard<std::recursive_mutex> lock(d.mu);
+        // A concurrent base-URL change must not have its session overwritten by this stale fetch.
+        if (d.base_url == base) d.session = Impl::session_from_home(home);
+    }
     return home;
 }
 

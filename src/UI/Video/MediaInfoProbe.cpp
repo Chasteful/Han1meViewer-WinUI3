@@ -389,7 +389,7 @@ void append_general_section(const MediaInfoApi& api, void* handle, std::vector<M
 void append_video_section(const MediaInfoApi& api, void* handle, size_t index, std::vector<MediaInfoSection>& out) {
     MediaInfoSection section;
     const StreamReader r{api, handle, kStreamVideo, index};
-    append_codec(section, r, "视频编码", L"Format");
+    append_codec(section, r, "编码格式", L"Format");
     append_text(section, r, "编码说明", L"Format/Info");
     append_text(section, r, "编码配置", L"Format_Profile");
     append_text(section, r, "编码等级", L"Format_Level");
@@ -424,7 +424,7 @@ void append_video_section(const MediaInfoApi& api, void* handle, size_t index, s
 void append_audio_section(const MediaInfoApi& api, void* handle, size_t index, std::vector<MediaInfoSection>& out) {
     MediaInfoSection section;
     const StreamReader r{api, handle, kStreamAudio, index};
-    append_codec(section, r, "音频编码", L"Format");
+    append_codec(section, r, "编码格式", L"Format");
     append_text(section, r, "编码说明", L"Format/Info");
     append_text(section, r, "编码配置", L"Format_Profile");
     append_text(section, r, "编码设置", L"Format_Settings");
@@ -450,6 +450,7 @@ void append_audio_section(const MediaInfoApi& api, void* handle, size_t index, s
 
 void append_text_section(const MediaInfoApi& api, void* handle, size_t index, std::vector<MediaInfoSection>& out) {
     MediaInfoSection section;
+    section.title = "字幕 #" + std::to_string(index + 1);
     const StreamReader r{api, handle, kStreamText, index};
     append_text(section, r, "格式", L"Format");
     append_text(section, r, "Codec ID", L"CodecID");

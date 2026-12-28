@@ -1,5 +1,6 @@
 #include "pch.h"
 #include <filesystem>
+#include <future>
 #include <unordered_map>
 #include "MainWindow.xaml.h"
 #if __has_include("MainWindow.g.cpp")
@@ -93,6 +94,35 @@ public:
     bool is_dark() const override { return is_dark_; }
     std::string theme_preference() const override { return theme_pref_; }
     bool alive() const { return alive_; }
+
+    // Starts the first homepage fetch immediately, on a worker thread, so it overlaps the
+    // shell/navigation UI construction on the main thread. The result is handed to the first
+    // Home view through take_home_prefetch(); errors are stored in the future and rethrown there.
+    void start_home_prefetch(std::weak_ptr<ShellHost> weak) {
+        auto promise = std::make_shared<std::promise<HomePage>>();
+        home_prefetch_ = promise->get_future().share();
+        std::thread([weak, promise]() {
+            auto host = weak.lock();
+            if (!host) {
+                promise->set_value(HomePage{});
+                return;
+            }
+            try {
+                promise->set_value(host->services().get_home());
+            } catch (...) {
+                promise->set_exception(std::current_exception());
+            }
+            ui::ui_post([weak]() {
+                if (auto h = weak.lock(); h && h->alive()) h->on_background_session_refresh();
+            });
+        }).detach();
+    }
+
+    std::shared_future<HomePage> take_home_prefetch() override {
+        std::shared_future<HomePage> future = home_prefetch_;
+        home_prefetch_ = {};
+        return future;
+    }
 
     // Video presentation modes ---------------------------------------------------------
     // "大屏" keeps the normal window but hides the navigation pane and lets the player fill
@@ -992,6 +1022,7 @@ private:
     ui::Route current_route_ = ui::Route::Home;
     std::string current_param_;
     bool has_current_ = false;
+    std::shared_future<HomePage> home_prefetch_;
     std::vector<std::pair<ui::Route, std::string>> back_stack_;
     std::vector<std::pair<ui::Route, std::string>> forward_stack_;
     std::atomic<bool> alive_{true};
@@ -1023,6 +1054,8 @@ MainWindow::MainWindow() {
         g_hosts[this] = host;
     }
     ui::set_host(host.get());
+    std::weak_ptr<ShellHost> weak = host;
+    host->start_home_prefetch(weak);
     host->start_media();
     host->bootstrap();
     Closed([this](winrt::Windows::Foundation::IInspectable const&, WindowEventArgs const&) {
@@ -1042,18 +1075,6 @@ MainWindow::MainWindow() {
         } catch (...) {
         }
     });
-    std::weak_ptr<ShellHost> weak = host;
-    std::thread([weak]() {
-        auto host = weak.lock();
-        if (!host) return;
-        try {
-            host->services().refresh_session();
-        } catch (...) {
-        }
-        ui::ui_post([weak]() {
-            if (auto h = weak.lock(); h && h->alive()) h->on_background_session_refresh();
-        });
-    }).detach();
 }
 
 }  // namespace winrt::Han1meViewer::implementation

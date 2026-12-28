@@ -25,6 +25,7 @@
 #include <atomic>
 #include <cmath>
 #include <functional>
+#include <future>
 #include <initializer_list>
 #include <limits>
 #include <memory>
@@ -576,7 +577,7 @@ void render_home(HomeState& st, const HomePage& page) {
     }
 }
 
-void start_home_load(std::weak_ptr<HomeState> weak) {
+void start_home_load(std::weak_ptr<HomeState> weak, std::shared_future<HomePage> prefetched = {}) {
     auto st = weak.lock();
     if (!st) return;
     auto guard = st->guard;
@@ -589,15 +590,20 @@ void start_home_load(std::weak_ptr<HomeState> weak) {
     if (!st->has_content) show_loading_placeholder(*st);
 
     AppServices* services = &host().services();
-    std::thread([guard, weak, gen, services]() {
+    std::thread([guard, weak, gen, services, prefetched = std::move(prefetched)]() {
         bool ok = true;
         HomePage page;
         std::string error;
         try {
-            page = services->get_home();
+            // The very first load reuses the request that was already started at startup; all
+            // later refreshes and navigations fetch fresh data.
+            page = prefetched.valid() ? prefetched.get() : services->get_home();
         } catch (const AppError& e) {
             ok = false;
             error = e.what();
+        } catch (const std::future_error&) {
+            ok = false;
+            error = "加载首页时发生未知错误。";
         } catch (const std::exception& e) {
             ok = false;
             error = e.what();
@@ -651,7 +657,12 @@ public:
         auto st = state_;
         st->guard->alive.store(true);
         st->loading = false;
-        start_home_load(st);
+        std::shared_future<HomePage> prefetched;
+        if (!prefetch_consumed_) {
+            prefetch_consumed_ = true;
+            prefetched = host().take_home_prefetch();
+        }
+        start_home_load(st, std::move(prefetched));
     }
 
     void OnNavigatedFrom() override {
@@ -663,6 +674,7 @@ public:
 
 private:
     std::shared_ptr<HomeState> state_;
+    bool prefetch_consumed_ = false;
 
     void build() {
         auto st = std::make_shared<HomeState>();

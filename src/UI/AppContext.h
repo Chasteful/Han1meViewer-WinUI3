@@ -2,6 +2,7 @@
 #include "hanime/MediaProxy.h"
 #include "hanime/Service.h"
 #include <functional>
+#include <future>
 #include <string>
 
 namespace hanime::ui {
@@ -48,6 +49,11 @@ public:
     virtual bool is_dark() const = 0;
     virtual std::string theme_preference() const = 0;
     virtual winrt::Microsoft::UI::Dispatching::DispatcherQueue dispatcher() const = 0;
+
+    // Homepage request started at process startup (on a worker thread) before the shell is
+    // built. The first Home view consumes this future so parsing overlaps window construction
+    // and the page does not issue a second, duplicate request. Invalid when no prefetch exists.
+    virtual std::shared_future<HomePage> take_home_prefetch() { return {}; }
 
     // Video presentation modes. Hosts that do not support a mode keep the no-op defaults
     // so the player UI still builds (the controls simply stay in the normal page layout).
