@@ -972,50 +972,12 @@ private:
         update_title_bar();
     }
 
-    // A circular avatar: an ellipse filled with the proxied account picture, or a neutral
-    // person glyph while logged out / while the picture has not loaded yet.
+    // A circular avatar: the proxied account picture, with the bundled default avatar
+    // shown as a placeholder until the real picture has loaded.
     UIElement make_account_face(SessionInfo const& session, double size) {
-        auto const pal = ui::palette();
-        Grid face;
-        face.Width(size);
-        face.Height(size);
-
-        winrt::Microsoft::UI::Xaml::Shapes::Ellipse fallback;
-        fallback.Width(size);
-        fallback.Height(size);
-        try {
-            winrt::Microsoft::UI::Xaml::Media::Imaging::BitmapImage bmp;
-            bmp.UriSource(winrt::Windows::Foundation::Uri(
-                L"ms-appx:///assets/avatar/user_default_image.jpg"));
-            winrt::Microsoft::UI::Xaml::Media::ImageBrush fill;
-            fill.ImageSource(bmp);
-            fill.Stretch(Stretch::UniformToFill);
-            fallback.Fill(fill);
-        } catch (...) {
-            fallback.Fill(ui::brush(pal.accent_soft));
-        }
-        face.Children().Append(fallback);
-
-        if (session.logged_in && session.avatar_url && !session.avatar_url->empty()) {
-            const std::string local = media_.proxify(*session.avatar_url);
-            if (!local.empty()) {
-                try {
-                    winrt::Microsoft::UI::Xaml::Media::Imaging::BitmapImage bmp;
-                    bmp.DecodePixelWidth(static_cast<int>(size * 2));
-                    bmp.UriSource(winrt::Windows::Foundation::Uri(ui::hs(local)));
-                    winrt::Microsoft::UI::Xaml::Shapes::Ellipse avatar;
-                    avatar.Width(size);
-                    avatar.Height(size);
-                    ImageBrush fill;
-                    fill.ImageSource(bmp);
-                    fill.Stretch(Stretch::UniformToFill);
-                    avatar.Fill(fill);
-                    face.Children().Append(avatar);
-                } catch (...) {
-                }
-            }
-        }
-        return face;
+        const std::string avatar_url =
+            (session.logged_in && session.avatar_url) ? *session.avatar_url : std::string();
+        return ui::round_image(avatar_url, size, size, size / 2.0, true);
     }
 
     void rebuild_account_card(SessionInfo const& session) {

@@ -409,33 +409,32 @@ ProgressRing spinner(double size) {
 
 constexpr wchar_t kDefaultAvatarUri[] = L"ms-appx:///assets/avatar/user_default_image.jpg";
 
-ImageBrush default_avatar_brush() {
-    BitmapImage bmp;
-    bmp.UriSource(winrt::Windows::Foundation::Uri(kDefaultAvatarUri));
-    ImageBrush fill;
-    fill.ImageSource(bmp);
-    fill.Stretch(Stretch::UniformToFill);
-    return fill;
-}
-
 Border round_image(std::string url, double width, double height, double radius, bool default_avatar) {
     Border frame;
     frame.Width(width);
     frame.Height(height);
     frame.CornerRadius(
         CornerRadius{float(radius), float(radius), float(radius), float(radius)});
-    if (default_avatar) {
-        try {
-            frame.Background(default_avatar_brush());
-        } catch (...) {
-            frame.Background(brush(palette().surface_alt));
-        }
-    } else {
-        frame.Background(brush(palette().surface_alt));
-    }
+    frame.Background(brush(palette().surface_alt));
     RectangleGeometry clip;
     clip.Rect(winrt::Windows::Foundation::Rect{0.0f, 0.0f, float(width), float(height)});
     frame.Clip(clip);
+
+    Image fallback_img;
+    bool has_fallback = false;
+    if (default_avatar) {
+        try {
+            BitmapImage bmp;
+            bmp.UriSource(winrt::Windows::Foundation::Uri(kDefaultAvatarUri));
+            fallback_img.Stretch(Stretch::UniformToFill);
+            fallback_img.Width(width);
+            fallback_img.Height(height);
+            fallback_img.Source(bmp);
+            has_fallback = true;
+        } catch (...) {
+        }
+    }
+
     Image img;
     img.Stretch(Stretch::UniformToFill);
     img.Width(width);
@@ -447,12 +446,32 @@ Border round_image(std::string url, double width, double height, double radius, 
                 BitmapImage bmp;
                 bmp.DecodePixelWidth(static_cast<int>(std::max(width, 80.0) * 1.5));
                 bmp.UriSource(winrt::Windows::Foundation::Uri(hs(local)));
+                if (has_fallback) {
+                    // Hide the placeholder once the real avatar has actually been decoded,
+                    // so no white default-avatar fringe stays visible around transparent edges.
+                    auto weak_fallback = winrt::make_weak(fallback_img);
+                    img.ImageOpened([weak_fallback](winrt::Windows::Foundation::IInspectable const&,
+                                                   RoutedEventArgs const&) {
+                        if (auto fallback = weak_fallback.get()) {
+                            fallback.Visibility(Visibility::Collapsed);
+                        }
+                    });
+                }
                 img.Source(bmp);
             } catch (...) {
             }
         }
     }
-    frame.Child(img);
+    if (has_fallback) {
+        Grid layers;
+        layers.Width(width);
+        layers.Height(height);
+        layers.Children().Append(fallback_img);
+        layers.Children().Append(img);
+        frame.Child(layers);
+    } else {
+        frame.Child(img);
+    }
     return frame;
 }
 
