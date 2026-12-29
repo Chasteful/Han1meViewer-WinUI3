@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -1482,5 +1483,107 @@ void AppServices::pause_download(const std::string& id) { impl_->downloads->paus
 void AppServices::resume_download(const std::string& id) { impl_->downloads->resume(id); }
 
 void AppServices::remove_download(const std::string& id) { impl_->downloads->remove(id); }
+
+namespace {
+
+const char* notification_filter_value(NotificationFilter filter) {
+    switch (filter) {
+        case NotificationFilter::Unread: return "unread";
+        case NotificationFilter::Replies: return "reply";
+        case NotificationFilter::Likes: return "like";
+        case NotificationFilter::System: return "system";
+        case NotificationFilter::All:
+        default: return "all";
+    }
+}
+
+bool valid_notification_id(const std::string& id) {
+    if (id.empty()) return false;
+    for (const unsigned char c : id) {
+        if (!std::isalnum(c) && c != '-' && c != '_') return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+NotificationPage AppServices::get_notifications(NotificationFilter filter, std::optional<uint32_t> page) {
+    std::lock_guard<std::recursive_mutex> lock(impl_->mu);
+    Impl& d = *impl_;
+    (void)d.current_session();  // throws AppError::auth when not logged in
+    const uint32_t page_number = std::max<uint32_t>(1, page.value_or(1));
+    std::string url = join_url(d.base_url, "notifications");
+    url = svc::append_query(std::move(url), "filter", notification_filter_value(filter));
+    url = svc::append_query(std::move(url), "page", std::to_string(page_number));
+    const Impl::Page result = d.fetch_html(url);
+    if (svc::is_login_url(result.final_url)) throw AppError::auth("登录状态已过期，请重新登录。");
+    return parser::parse_notifications(result.html, result.final_url, page_number);
+}
+
+NotificationDropdown AppServices::get_notification_dropdown() {
+    std::lock_guard<std::recursive_mutex> lock(impl_->mu);
+    Impl& d = *impl_;
+    (void)d.current_session();
+    HttpRequest request;
+    request.method = "GET";
+    request.url = join_url(d.base_url, "notifications/dropdown");
+    request.headers = {
+        {"Accept", "application/json, text/javascript, */*; q=0.01"},
+        {"Accept-Language", "zh-CN,zh;q=0.9,zh-TW;q=0.8"},
+        {"X-Requested-With", "XMLHttpRequest"},
+        {"Referer", join_url(d.base_url, "notifications")},
+    };
+    HttpResponse response;
+    try {
+        response = d.http->send(request);
+    } catch (const AppError& error) {
+        throw AppError::network("加载通知失败：" + error.message());
+    }
+    if (response.cf_challenge) throw AppError("cloudflare", kCloudflareMessage);
+    if (svc::is_login_url(response.final_url) || response.status == 401 || response.status == 419) {
+        throw AppError::auth("登录状态已过期，请重新登录。");
+    }
+    if (response.status == 403 || response.status == 429) {
+        throw AppError::blocked("站点拒绝了本次通知请求（HTTP " + std::to_string(response.status) +
+                                "），可能触发了访问限制，请稍后再试。");
+    }
+    if (response.status < 200 || response.status >= 300) {
+        throw AppError::network("加载通知失败（HTTP " + std::to_string(response.status) + "）。");
+    }
+    std::string base = d.base_url;
+    if (base.empty() || base.back() != '/') base += '/';
+    return parser::parse_notification_dropdown(response.body, base);
+}
+
+bool AppServices::mark_notification_read(const std::string& id, const std::string& kind,
+                                         const std::string& csrf_token) {
+    const std::string notif_id = svc::trim_utf8(id);
+    const std::string csrf = svc::trim_utf8(csrf_token);
+    if (notif_id.empty() || csrf.empty() || !valid_notification_id(notif_id)) return false;
+
+    std::lock_guard<std::recursive_mutex> lock(impl_->mu);
+    Impl& d = *impl_;
+    const std::string type = kind.empty() ? "notification" : svc::trim_utf8(kind);
+    json payload;
+    payload["type"] = type;
+
+    HttpRequest request;
+    request.method = "POST";
+    request.url = join_url(d.base_url, "notifications/" + notif_id + "/read");
+    request.headers = {
+        {"X-CSRF-TOKEN", csrf},
+        {"Accept", "application/json, text/javascript, */*; q=0.01"},
+        {"X-Requested-With", "XMLHttpRequest"},
+        {"Referer", join_url(d.base_url, "notifications")},
+    };
+    request.content_type = "application/json; charset=UTF-8";
+    request.body = payload.dump();
+    try {
+        const HttpResponse response = d.http->send(request);
+        return !response.cf_challenge && response.status >= 200 && response.status < 300;
+    } catch (...) {
+        return false;
+    }
+}
 
 }  // namespace hanime

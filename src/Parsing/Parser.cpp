@@ -2795,4 +2795,165 @@ CommentReaction next_reaction(const CommentReaction& action, bool is_positive) {
     return next;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Notifications (Han1meViewer NotificationParser.kt)
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+// The Android parser reads raw query values (no percent-decoding), takes the last match and
+// only accepts an absolute /watch URL.
+std::string notification_query_param(const std::string& href, const std::string& key) {
+    const size_t q = href.find('?');
+    if (q == std::string::npos) return {};
+    size_t end = href.find('#', q + 1);
+    if (end == std::string::npos) end = href.size();
+    const std::string qs = href.substr(q + 1, end - q - 1);
+    std::string result;
+    size_t start = 0;
+    while (start <= qs.size()) {
+        const size_t amp = qs.find('&', start);
+        const std::string pair = qs.substr(start, amp == std::string::npos ? std::string::npos : amp - start);
+        const size_t eq = pair.find('=');
+        if (eq != std::string::npos && pair.substr(0, eq) == key) {
+            result = pair.substr(eq + 1);
+        }
+        if (amp == std::string::npos) break;
+        start = amp + 1;
+    }
+    return result;
+}
+
+std::optional<NotificationTarget> parse_notification_target(const std::string& href) {
+    if (href.empty()) return std::nullopt;
+    if (lower_ascii(href).find("/watch") == std::string::npos) return std::nullopt;
+    const std::string video = notification_query_param(href, "v");
+    if (video.empty()) return std::nullopt;
+    NotificationTarget target;
+    target.video_code = video;
+    const std::string comment_id = notification_query_param(href, "comment");
+    if (!comment_id.empty()) target.comment_id = comment_id;
+    const std::string reply_id = notification_query_param(href, "reply");
+    if (!reply_id.empty()) target.reply_id = reply_id;
+    return target;
+}
+
+NotificationType notification_type_from_message(const std::string& message) {
+    const std::string msg = lower_ascii(message);
+    static const char* kReplyHints[] = {"留言", "回复", "回覆", "replied", "reply"};
+    for (const char* hint : kReplyHints) {
+        if (msg.find(lower_ascii(hint)) != std::string::npos) return NotificationType::Reply;
+    }
+    static const char* kLikeHints[] = {"讚好", "赞好", "喜欢", "喜歡", "liked", "like"};
+    for (const char* hint : kLikeHints) {
+        if (msg.find(lower_ascii(hint)) != std::string::npos) return NotificationType::Like;
+    }
+    return NotificationType::Other;
+}
+
+std::optional<HanimeNotification> parse_notification_item(El* row, const std::string& base) {
+    if (row == nullptr) return std::nullopt;
+    std::string id = attr(row, "data-notif-id").value_or(std::string());
+    if (id.empty()) return std::nullopt;
+
+    HanimeNotification item;
+    item.id = id;
+    item.is_unread = has_class(row, "is-unread");
+    item.kind = attr(row, "data-notif-kind").value_or(std::string());
+
+    if (El* actor = select_first(row, ".notif-page-actor, .notif-item-actor")) {
+        item.actor = text_of(actor);
+    }
+    if (El* message = select_first(row, ".notif-page-message, .notif-item-message")) {
+        item.message = text_of(message);
+    }
+    if (El* time = select_first(row, ".notif-page-meta, .notif-item-time")) {
+        item.time = text_of(time);
+    }
+    if (El* avatar = select_first(row, ".notif-page-avatar img, .notif-item-avatar img")) {
+        std::string url = abs_attr(avatar, "src", base);
+        if (!url.empty()) item.avatar_url = std::move(url);
+    }
+    if (El* thumb = select_first(row, ".notif-page-thumb img, .notif-item-thumb img")) {
+        std::string url = abs_attr(thumb, "src", base);
+        if (!url.empty()) item.thumbnail_url = std::move(url);
+    }
+    if (auto href = attr(row, "href")) {
+        if (!href->empty()) {
+            item.raw_href = *href;
+            item.target = parse_notification_target(*href);
+        }
+    }
+    item.type = notification_type_from_message(item.message);
+    return item;
+}
+
+}  // namespace
+
+NotificationPage parse_notifications(const std::string& html, const std::string& base,
+                                     uint32_t requested_page) {
+    Document doc(html);
+    El* root = doc.root();
+    const std::vector<El*> rows = select_all(root, "a.notif-page-item");
+    if (rows.empty() && select_first(root, "div.notif-page-list") == nullptr &&
+        select_first(root, "div.notif-page-empty") == nullptr) {
+        throw AppError::parse("无法解析通知列表。");
+    }
+
+    NotificationPage page;
+    page.current_page = std::max<uint32_t>(1, requested_page);
+    uint32_t max_page = page.current_page;
+    for (El* link : select_all(root, "a.page-link")) {
+        auto href = attr(link, "href");
+        if (!href) continue;
+        auto raw = url_query_param(*href, "page");
+        if (!raw) continue;
+        if (auto parsed = parse_u32(trim(*raw))) max_page = std::max(max_page, *parsed);
+    }
+    page.total_pages = max_page;
+    for (El* row : rows) {
+        if (auto item = parse_notification_item(row, base)) page.items.push_back(std::move(*item));
+    }
+    page.has_more = page.current_page < page.total_pages;
+    return page;
+}
+
+NotificationDropdown parse_notification_dropdown(const std::string& body, const std::string& base) {
+    json payload = json::parse(body, nullptr, false);
+    if (payload.is_discarded() || !payload.is_object()) {
+        throw AppError::parse("无法解析通知摘要。");
+    }
+    NotificationDropdown dropdown;
+    if (auto it = payload.find("unread_count"); it != payload.end()) {
+        if (it->is_number_unsigned()) {
+            dropdown.reported_unread_count = static_cast<int>(std::min<uint64_t>(it->get<uint64_t>(), 2147483647ull));
+        } else if (it->is_number_integer()) {
+            const auto value = it->get<int64_t>();
+            dropdown.reported_unread_count = static_cast<int>(std::clamp<int64_t>(value, 0, 2147483647));
+        } else if (it->is_string()) {
+            // "asIntOrNull" in the Android code also accepts numeric strings.
+            try {
+                dropdown.reported_unread_count = std::stoi(trim(it->get<std::string>()));
+            } catch (...) {
+            }
+        }
+    }
+    if (auto it = payload.find("csrf_token"); it != payload.end() && it->is_string()) {
+        std::string token = trim(it->get<std::string>());
+        if (!token.empty()) dropdown.csrf_token = std::move(token);
+    }
+    if (auto it = payload.find("html"); it != payload.end() && it->is_string()) {
+        const std::string html = it->get<std::string>();
+        if (!html.empty()) {
+            Document doc(html);
+            for (El* row : select_all(doc.root(), "a.notif-dropdown-item")) {
+                if (auto item = parse_notification_item(row, base)) {
+                    dropdown.items.push_back(std::move(*item));
+                }
+            }
+        }
+    }
+    return dropdown;
+}
+
 }  // namespace hanime::parser

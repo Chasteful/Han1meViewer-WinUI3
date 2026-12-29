@@ -9,6 +9,7 @@
 
 #include "AppContext.h"
 #include "AuthDialogs.h"
+#include "NotificationCenter.h"
 #include "Ui.h"
 #include "Views.h"
 #include "hanime/MediaProxy.h"
@@ -69,7 +70,7 @@ bool mica_available() {
 
 namespace winrt::Han1meViewer::implementation {
 
-class ShellHost final : public ui::AppHost {
+class ShellHost final : public ui::AppHost, public std::enable_shared_from_this<ShellHost> {
 public:
     explicit ShellHost(MainWindow* owner) : owner_(owner) {
         try {
@@ -92,6 +93,7 @@ public:
 
     AppServices& services() override { return services_; }
     MediaProxy& media() override { return media_; }
+    ui::NotificationCenter* notification_center() override { return &notification_center_; }
     winrt::Microsoft::UI::Dispatching::DispatcherQueue dispatcher() const override { return dispatcher_; }
     bool is_dark() const override { return is_dark_; }
     std::string theme_preference() const override { return theme_pref_; }
@@ -186,6 +188,15 @@ public:
         enable_backdrop();
         build_shell();
         navigate_impl(ui::Route::Home, {});
+        std::weak_ptr<ShellHost> weak = weak_from_this();
+        notification_center_.set_on_unread_changed([weak](int count) {
+            ui::ui_post([weak, count]() {
+                if (auto host = weak.lock(); host && host->alive() && !host->closed_) {
+                    host->update_notification_badge(count);
+                }
+            });
+        });
+        refresh_notifications_async();
         wchar_t test_video[64]{};
         if (GetEnvironmentVariableW(L"HANIME_TEST_VIDEO", test_video, 64) > 0) {
             navigate_impl(ui::Route::Video, winrt::to_string(test_video));
@@ -225,6 +236,28 @@ public:
 
     void notify_session_changed() override {
         ui::ui_post([this]() { after_auth_change(); });
+    }
+
+    void on_window_activated() {
+        if (closed_ || !alive_) return;
+        refresh_notifications_async();
+    }
+
+    void refresh_notifications_async() {
+        std::weak_ptr<ShellHost> weak = weak_from_this();
+        std::thread([weak]() {
+            if (auto host = weak.lock(); host && host->alive()) {
+                host->notification_center_.refresh_unread_count();
+            }
+        }).detach();
+    }
+
+    void update_notification_badge(int count) {
+        if (!notification_badge_) return;
+        try {
+            notification_badge_.Value(count > 0 ? std::min(count, 100) : 0);
+        } catch (...) {
+        }
     }
 
     void show_toast(const std::wstring& message) override {
@@ -302,6 +335,7 @@ private:
 
     static bool item_matches(const NavEntry& entry, ui::Route route, const std::string& param) {
         if (entry.route == ui::Route::Search) return route == ui::Route::Search;
+        if (entry.route == ui::Route::Notifications) return route == ui::Route::Notifications;
         if (entry.route == ui::Route::Settings) return route == ui::Route::Settings;
         if (entry.route == ui::Route::Library && entry.param == "playlists") {
             return route == ui::Route::Library &&
@@ -495,6 +529,7 @@ private:
                 case ui::Route::Video: next = ui::make_video_view(param); break;
                 case ui::Route::User: next = ui::make_user_view(param); break;
                 case ui::Route::Library: next = ui::make_library_view(param); break;
+                case ui::Route::Notifications: next = ui::make_notifications_view(); break;
                 case ui::Route::Settings: next = ui::make_settings_view(); break;
             }
         } catch (const winrt::hresult_error& e) {
@@ -558,6 +593,7 @@ private:
         if (closed_) return;
         rebuild_session_avatar();
         reload_current();
+        refresh_notifications_async();
     }
 
     void apply_theme() {
@@ -795,6 +831,22 @@ private:
         add_nav("播放列表", L"\uE8FD", ui::Route::Library, "playlists");
         add_nav("在线观看记录", L"\uE81C", ui::Route::Library, "online");
         add_nav("本地观看记录", L"\uE823", ui::Route::Library, "history");
+
+        {
+            NavigationViewItem notify_item;
+            notify_item.Content(winrt::box_value(ui::hs("通知")));
+            FontIcon notify_icon;
+            notify_icon.Glyph(L"\uEA8F");
+            notify_icon.FontSize(16);
+            notify_item.Icon(notify_icon);
+            notify_item.Tag(winrt::box_value(static_cast<int>(nav_items_.size())));
+            InfoBadge badge;
+            badge.Value(0);
+            notify_item.InfoBadge(badge);
+            notification_badge_ = badge;
+            nav_items_.push_back(NavEntry{notify_item, ui::Route::Notifications, {}});
+            nav.FooterMenuItems().Append(notify_item);
+        }
 
         {
             NavigationViewItem settings_item;
@@ -1044,6 +1096,7 @@ private:
     MainWindow* owner_ = nullptr;
     AppServices services_;
     MediaProxy media_;
+    ui::NotificationCenter notification_center_{services_};
     Settings settings_{};
     std::string theme_pref_ = "system";
     bool nav_auto_hide_ = true;
@@ -1055,6 +1108,7 @@ private:
     Grid shell_{nullptr};
     Grid titlebar_{nullptr};
     NavigationView nav_{nullptr};
+    InfoBadge notification_badge_{nullptr};
     Grid content_host_{nullptr};
     Button account_avatar_{nullptr};
     Flyout account_flyout_{nullptr};
@@ -1107,6 +1161,15 @@ MainWindow::MainWindow() {
     host->start_home_prefetch(weak);
     host->start_media();
     host->bootstrap();
+    std::weak_ptr<ShellHost> weak_host = host;
+    Activated([weak_host](winrt::Windows::Foundation::IInspectable const&,
+                          WindowActivatedEventArgs const& args) {
+        try {
+            if (args.WindowActivationState() == WindowActivationState::Deactivated) return;
+            if (auto h = weak_host.lock()) h->on_window_activated();
+        } catch (...) {
+        }
+    });
     Closed([this](winrt::Windows::Foundation::IInspectable const&, WindowEventArgs const&) {
         std::shared_ptr<ShellHost> host;
         {

@@ -7,7 +7,9 @@
 
 namespace hanime::ui {
 
-enum class Route { Home, Search, Video, User, Library, Settings };
+enum class Route { Home, Search, Video, User, Library, Notifications, Settings };
+
+class NotificationCenter;
 
 // Builds the Search route parameter for a structured filter jump (artist / genre / tag).
 // The result starts with '?' and uses percent-encoded `genre`, `query` and `tag` fields.
@@ -48,6 +50,8 @@ public:
     virtual void set_theme(const std::string& preference, bool persist = true) = 0;
     // Applies navigation pane preferences that are already persisted by AppServices.
     virtual void apply_navigation_settings(bool auto_hide, bool collapsed) {}
+    // Shared unread-notification state; null for hosts without a notification bell.
+    virtual NotificationCenter* notification_center() { return nullptr; }
     virtual bool is_dark() const = 0;
     virtual std::string theme_preference() const = 0;
     virtual winrt::Microsoft::UI::Dispatching::DispatcherQueue dispatcher() const = 0;

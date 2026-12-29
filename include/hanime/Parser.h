@@ -31,4 +31,9 @@ CommentPosted parse_posted_comment(const std::string& body, bool is_reply);
 std::optional<std::string> extract_api_error(const std::string& body);
 CommentReaction next_reaction(const CommentReaction& action, bool is_positive);
 
+// --- notifications ----------------------------------------------------------------------------
+NotificationPage parse_notifications(const std::string& html, const std::string& base,
+                                     uint32_t requested_page);
+NotificationDropdown parse_notification_dropdown(const std::string& body, const std::string& base);
+
 }  // namespace hanime::parser

@@ -118,6 +118,15 @@ public:
     void resume_download(const std::string& id);  // retry a paused or failed download
     void remove_download(const std::string& id);  // stop and delete the record and its files
 
+    // --- notifications --------------------------------------------------------
+    NotificationPage get_notifications(NotificationFilter filter,
+                                       std::optional<uint32_t> page = std::nullopt);
+    // JSON summary used for the unread badge and to refresh the CSRF token.
+    NotificationDropdown get_notification_dropdown();
+    // Returns true when the server accepted the mark-read request. A blank CSRF token fails.
+    bool mark_notification_read(const std::string& id, const std::string& kind,
+                                const std::string& csrf_token);
+
     struct Impl;
 
 private:

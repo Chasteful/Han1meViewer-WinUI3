@@ -386,4 +386,43 @@ struct SearchOptions {
     std::vector<OptionItem> brands;
 };
 
+// --- notifications (ported from the Android NotificationParser / NotificationCenter) ----------
+
+enum class NotificationFilter { All, Unread, Replies, Likes, System };
+
+enum class NotificationType { Like, Reply, Other };
+
+struct NotificationTarget {
+    std::optional<std::string> video_code;
+    std::optional<std::string> comment_id;
+    std::optional<std::string> reply_id;
+};
+
+struct HanimeNotification {
+    std::string id;
+    std::string kind;
+    std::string actor;
+    std::string message;
+    std::string time;
+    std::optional<std::string> avatar_url;
+    std::optional<std::string> thumbnail_url;
+    bool is_unread = false;
+    NotificationType type = NotificationType::Other;
+    std::optional<NotificationTarget> target;
+    std::optional<std::string> raw_href;
+};
+
+struct NotificationPage {
+    std::vector<HanimeNotification> items;
+    uint32_t current_page = 1;
+    uint32_t total_pages = 1;
+    bool has_more = false;
+};
+
+struct NotificationDropdown {
+    std::vector<HanimeNotification> items;
+    int reported_unread_count = 0;
+    std::optional<std::string> csrf_token;
+};
+
 }  // namespace hanime
