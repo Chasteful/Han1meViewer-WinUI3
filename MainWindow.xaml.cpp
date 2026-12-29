@@ -1046,7 +1046,7 @@ private:
     MediaProxy media_;
     Settings settings_{};
     std::string theme_pref_ = "system";
-    bool nav_auto_hide_ = false;
+    bool nav_auto_hide_ = true;
     bool nav_collapsed_ = false;
     bool is_dark_ = true;
     bool closed_ = false;

@@ -393,7 +393,7 @@ void SettingPage::build_form_() {
     content.Children().Append(group_heading(L"\uE714", "播放"));
     StackPanel playback;
     playback.Spacing(8);
-        appearance.Children().Append(settings_row(
+    playback.Children().Append(settings_row(
         L"\uE81C", "记住播放进度",
         "开启后，播放器会自动从上次观看的位置继续播放；关闭后每次都从头开始。",
         remember_switch_));
