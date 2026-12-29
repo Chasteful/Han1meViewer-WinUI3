@@ -1,6 +1,6 @@
-// Library (watch later / saves / playlists / online history / local history) and
-// Settings pages. Built programmatically with C++/WinRT; every blocking service call runs on a
-// detached worker thread and its result is delivered back through ui_post + a weak_ptr guard.
+// Library page (downloads / watch later / favorites / playlists / online history / local history).
+// Built programmatically with C++/WinRT; every blocking service call runs on a detached worker
+// thread and its result is delivered back through ui_post + a weak_ptr guard.
 #include "pch.h"
 #include "Views.h"
 #include "AppContext.h"
@@ -26,9 +26,8 @@ using winrt::Windows::Foundation::IInspectable;
 
 namespace hanime::ui {
 namespace {
-
 // ---------------------------------------------------------------------------------------------
-// Small formatting / widget helpers shared by both pages.
+// Small formatting / widget helpers used by the Library page.
 // ---------------------------------------------------------------------------------------------
 
 std::string join_meta(std::initializer_list<std::string> parts) {
@@ -47,7 +46,6 @@ TextBlock paragraph(std::string value, double size = 13.0, bool muted = true, bo
     block.VerticalAlignment(VerticalAlignment::Center);
     return block;
 }
-
 // Transparent, borderless button that fills its cell; used to make a card's cover + text
 // clickable without nesting buttons inside buttons.
 Button flat_button(UIElement content) {
@@ -91,7 +89,6 @@ ScrollViewer scroll_for(FrameworkElement content) {
     });
     return sv;
 }
-
 StackPanel buttons_row(std::vector<Button> buttons) {
     StackPanel row;
     row.Orientation(Orientation::Horizontal);
@@ -101,29 +98,9 @@ StackPanel buttons_row(std::vector<Button> buttons) {
     for (const auto& b : buttons) row.Children().Append(b);
     return row;
 }
-
-// Shared Fluent-ish metrics for both pages.
+// Shared Fluent-ish metrics for the Library page.
 constexpr double kContentMaxWidth = 1040.0;
-constexpr double kSettingsMaxWidth = 920.0;
 constexpr double kPageSideMargin = 32.0;
-
-// A small rounded glyph tile used as a leading icon for page headers and settings rows.
-Border rounded_tile(std::wstring glyph, double glyph_size, PaletteColor fg, PaletteColor bg,
-                    double box, double radius) {
-    Border tile;
-    tile.Width(box);
-    tile.Height(box);
-    tile.Background(brush(bg));
-    tile.CornerRadius(CornerRadius{radius, radius, radius, radius});
-    tile.VerticalAlignment(VerticalAlignment::Top);
-    FontIcon ic = icon(std::move(glyph), glyph_size, false);
-    ic.Foreground(brush(fg));
-    ic.HorizontalAlignment(HorizontalAlignment::Center);
-    ic.VerticalAlignment(VerticalAlignment::Center);
-    tile.Child(ic);
-    return tile;
-}
-
 // Section heading for content groups: 18 SemiBold title plus an optional quiet count chip.
 StackPanel section_heading(const std::string& title, const std::string& badge = {}) {
     StackPanel row;
@@ -140,65 +117,6 @@ StackPanel section_heading(const std::string& title, const std::string& badge = 
     }
     return row;
 }
-
-// Settings group heading: a small accent glyph followed by a 15 SemiBold label.
-StackPanel group_heading(const std::wstring& glyph, const std::string& title) {
-    auto const pal = palette();
-    StackPanel row;
-    row.Orientation(Orientation::Horizontal);
-    row.Spacing(8);
-    row.Margin(Thickness{2, 20, 0, 8});
-    FontIcon ic = icon(glyph, 14.0, false);
-    ic.Foreground(brush(pal.accent));
-    ic.VerticalAlignment(VerticalAlignment::Center);
-    row.Children().Append(ic);
-    row.Children().Append(text(title, 15.0, true, false));
-    return row;
-}
-
-// Leading icon tile + title/description column. The text column is Star so long descriptions
-// wrap instead of pushing a trailing control out of the window.
-Grid setting_title_row(const std::wstring& glyph, const std::string& title,
-                       const std::string& description) {
-    auto const pal = palette();
-    Grid row;
-    StackPanel texts;
-    texts.Spacing(3);
-    texts.VerticalAlignment(VerticalAlignment::Center);
-    texts.Margin(Thickness{0, 0, 0, 0});
-    texts.Children().Append(text(title, 14.5, true, false));
-
-    TextBlock hint = paragraph(description, 12.5, true);
-    hint.TextAlignment(TextAlignment::Left);
-    hint.HorizontalAlignment(HorizontalAlignment::Stretch);
-    hint.Margin(Thickness{0});
-
-
-    texts.Children().Append(hint);
-    Grid::SetColumn(texts, 1);
-    row.Children().Append(texts);
-    return row;
-}
-
-// Fluent SettingsCard-style surface row: title + description on the left, control on the right.
-Border settings_row(const std::wstring& glyph, const std::string& title,
-                    const std::string& description, FrameworkElement control) {
-    Grid row;
-    ColumnDefinition text_col;
-    text_col.Width(GridLength{1, GridUnitType::Star});
-    ColumnDefinition control_col;
-    control_col.Width(GridLength{0, GridUnitType::Auto});
-    row.ColumnDefinitions().Append(text_col);
-    row.ColumnDefinitions().Append(control_col);
-    row.Children().Append(setting_title_row(glyph, title, description));
-
-    control.VerticalAlignment(VerticalAlignment::Center);
-    control.Margin(Thickness{16, 0, 0, 0});
-    Grid::SetColumn(control, 1);
-    row.Children().Append(control);
-    return card(row, 10, 16);
-}
-
 std::string format_timestamp(int64_t millis) {
     if (millis <= 0) return {};
     const std::time_t seconds = static_cast<std::time_t>(millis / 1000);
@@ -226,7 +144,6 @@ std::string history_progress_text(const HistoryEntry& entry) {
     }
     return "已观看 " + watched;
 }
-
 struct DownloadRowUi {
     std::string id;
     TextBlock status{nullptr};
@@ -289,7 +206,6 @@ bool open_local_file(const std::string& path) {
                                            SW_SHOWNORMAL);
     return reinterpret_cast<INT_PTR>(result) > 32;
 }
-
 // ---------------------------------------------------------------------------------------------
 // Library view
 // ---------------------------------------------------------------------------------------------
@@ -406,9 +322,9 @@ std::wstring library_tab_glyph(LibraryTab tab) {
     return L"\uE823";
 }
 
-class LibraryView final : public View, public std::enable_shared_from_this<LibraryView> {
+class LibraryPage final : public View, public std::enable_shared_from_this<LibraryPage> {
 public:
-    explicit LibraryView(const std::string& tab);
+    explicit LibraryPage(const std::string& tab);
     UIElement Root() override { return root_; }
     void OnNavigatedTo() override;
     void OnNavigatedFrom() override;
@@ -423,7 +339,6 @@ private:
     UIElement auth_panel_();
     Border empty_panel_(std::wstring glyph, std::string title, std::string subtitle,
                         std::vector<Button> actions);
-    void add_notice_(StackPanel& content);
     void add_pagination_(StackPanel& content, int page, uint32_t max_page, bool detail);
 
     void render_video_list_();
@@ -480,7 +395,6 @@ private:
 
     std::string error_code_;
     std::string error_message_;
-    std::string notice_;
 
     uint64_t request_id_ = 0;
     std::atomic<bool> alive_{true};
@@ -490,7 +404,7 @@ private:
     Grid content_host_{nullptr};
 };
 
-LibraryView::LibraryView(const std::string& tab) : tab_(library_tab_from_param(tab)) {
+LibraryPage::LibraryPage(const std::string& tab) : tab_(library_tab_from_param(tab)) {
     if (tab.rfind("playlists?", 0) == 0) {
         const std::string list_code = route_query_value(tab, "list");
         if (!list_code.empty()) {
@@ -499,9 +413,9 @@ LibraryView::LibraryView(const std::string& tab) : tab_(library_tab_from_param(t
             detail_title_ = route_query_value(tab, "title");
         }
     }
-    auto const pal = palette();
+    // The root stays transparent so the window's Mica backdrop shows through, matching the
+    // Home and Search pages; only the cards and controls paint their own surfaces.
     root_ = Grid{};
-    root_.Background(brush(pal.bg));
     RowDefinition header_row;
     header_row.Height(GridLength{0, GridUnitType::Auto});
     RowDefinition body_row;
@@ -520,7 +434,7 @@ LibraryView::LibraryView(const std::string& tab) : tab_(library_tab_from_param(t
     root_.Children().Append(content_host_);
 }
 
-void LibraryView::OnNavigatedTo() {
+void LibraryPage::OnNavigatedTo() {
     alive_.store(true);
     if (!header_built_) {
         build_header_();
@@ -533,14 +447,14 @@ void LibraryView::OnNavigatedTo() {
     load_();
 }
 
-void LibraryView::OnNavigatedFrom() {
+void LibraryPage::OnNavigatedFrom() {
     alive_.store(false);
     ++request_id_;
     if (downloads_timer_) downloads_timer_.Stop();
     download_rows_.clear();
 }
 
-void LibraryView::build_header_() {
+void LibraryPage::build_header_() {
     if (!header_host_) return;
     header_host_.Children().Clear();
     auto const pal = palette();
@@ -576,7 +490,7 @@ void LibraryView::build_header_() {
     StackPanel strip;
     strip.Orientation(Orientation::Horizontal);
     strip.Spacing(2);
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     const LibraryTab all_tabs[] = {LibraryTab::Download, LibraryTab::WatchLater, LibraryTab::Favorites,
                                    LibraryTab::Playlists,  LibraryTab::Online,
                                    LibraryTab::LocalHistory};
@@ -629,18 +543,17 @@ void LibraryView::build_header_() {
     header_host_.Children().Append(frame);
 }
 
-void LibraryView::toast_(const std::string& message) {
+void LibraryPage::toast_(const std::string& message) {
     try {
         host().show_toast(wstr(message));
     } catch (...) {
     }
 }
 
-void LibraryView::load_() {
+void LibraryPage::load_() {
     if (!alive_.load()) return;
     const uint64_t id = ++request_id_;
     phase_ = LoadPhase::Loading;
-    notice_.clear();
     error_code_.clear();
     error_message_.clear();
     clear_armed_ = false;
@@ -675,7 +588,7 @@ void LibraryView::load_() {
     const uint32_t page = static_cast<uint32_t>(
         std::max(1, detail ? detail_page_ : page_));
     const int sort = std::clamp(sort_index_, 0, 2);
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     AppServices* svc = &services_();
 
     std::thread([weak, id, tab, detail, detail_code, page, sort, svc]() {
@@ -758,7 +671,7 @@ void LibraryView::load_() {
     }).detach();
 }
 
-void LibraryView::render_() {
+void LibraryPage::render_() {
     if (!content_host_) return;
     content_host_.Children().Clear();
     switch (phase_) {
@@ -791,7 +704,7 @@ void LibraryView::render_() {
     }
 }
 
-UIElement LibraryView::loading_panel_() const {
+UIElement LibraryPage::loading_panel_() const {
     StackPanel panel;
     panel.HorizontalAlignment(HorizontalAlignment::Center);
     panel.VerticalAlignment(VerticalAlignment::Center);
@@ -805,13 +718,13 @@ UIElement LibraryView::loading_panel_() const {
     return panel;
 }
 
-UIElement LibraryView::error_panel_() {
+UIElement LibraryPage::error_panel_() {
     const std::wstring glyph = error_code_ == "blocked" ? L"\uE7BA" : L"\uE783";
     StackPanel panel = empty_state(
         glyph, "加载失败",
         error_message_.empty() ? "加载数据时出错，请稍后重试。" : error_message_);
 
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     Button retry = button("重试", true, 13.5);
     on_click(retry, [weak]() {
         if (auto self = weak.lock(); self && self->alive_.load()) self->load_();
@@ -834,12 +747,12 @@ UIElement LibraryView::error_panel_() {
     return box;
 }
 
-UIElement LibraryView::auth_panel_() {
+UIElement LibraryPage::auth_panel_() {
     std::string subtitle = error_message_.empty() ? std::string("登录后即可查看此内容。")
                                                   : error_message_ + " 登录后即可查看此内容。";
     StackPanel panel = empty_state(L"\uE72E", "需要登录", subtitle);
 
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     Button login = button("登录 / 注册", true, 13.5);
     on_click(login, []() { host().open_login(); });
     Button web = button("网页登录", false, 13.5);
@@ -859,7 +772,7 @@ UIElement LibraryView::auth_panel_() {
     return box;
 }
 
-Border LibraryView::empty_panel_(std::wstring glyph, std::string title,
+Border LibraryPage::empty_panel_(std::wstring glyph, std::string title,
                                  std::string subtitle, std::vector<Button> actions) {
     StackPanel panel = empty_state(std::move(glyph), std::move(title), std::move(subtitle));
     panel.Margin(Thickness{16, 36, 16, 36});
@@ -867,65 +780,7 @@ Border LibraryView::empty_panel_(std::wstring glyph, std::string title,
     return card(panel, 12, 20);
 }
 
-void LibraryView::add_notice_(StackPanel& content) {
-    if (notice_.empty()) return;
-    auto const pal = palette();
-    Border bar;
-    bar.Background(brush(pal.accent_soft));
-    bar.BorderBrush(brush(pal.border));
-    bar.BorderThickness(Thickness{1, 1, 1, 1});
-    bar.CornerRadius(CornerRadius{10, 10, 10, 10});
-    bar.Padding(Thickness{14, 10, 10, 10});
-
-    Grid grid;
-    ColumnDefinition icon_col;
-    icon_col.Width(GridLength{0, GridUnitType::Auto});
-    ColumnDefinition text_col;
-    text_col.Width(GridLength{1, GridUnitType::Star});
-    ColumnDefinition button_col;
-    button_col.Width(GridLength{0, GridUnitType::Auto});
-    grid.ColumnDefinitions().Append(icon_col);
-    grid.ColumnDefinitions().Append(text_col);
-    grid.ColumnDefinitions().Append(button_col);
-
-    FontIcon info_icon = icon(L"\uE946", 15.0, false);
-    info_icon.Foreground(brush(pal.accent));
-    info_icon.VerticalAlignment(VerticalAlignment::Center);
-    info_icon.Margin(Thickness{0, 0, 10, 0});
-    grid.Children().Append(info_icon);
-
-    TextBlock message = paragraph(notice_, 13.0, false);
-    message.VerticalAlignment(VerticalAlignment::Center);
-    Grid::SetColumn(message, 1);
-    grid.Children().Append(message);
-
-    StackPanel actions;
-    actions.Orientation(Orientation::Horizontal);
-    actions.Spacing(2);
-    actions.VerticalAlignment(VerticalAlignment::Center);
-    Button login = ghost_button("重新登录", 12.5);
-    login.Foreground(brush(pal.accent));
-    on_click(login, []() { host().open_login(); });
-    actions.Children().Append(login);
-
-    std::weak_ptr<LibraryView> weak = weak_from_this();
-    Button close = ghost_button("关闭", 12.5);
-    on_click(close, [weak]() {
-        auto self = weak.lock();
-        if (!self || !self->alive_.load()) return;
-        self->notice_.clear();
-        self->clear_armed_ = false;
-        self->render_();
-    });
-    actions.Children().Append(close);
-    Grid::SetColumn(actions, 2);
-    grid.Children().Append(actions);
-
-    bar.Child(grid);
-    content.Children().Append(bar);
-}
-
-void LibraryView::add_pagination_(StackPanel& content, int page, uint32_t max_page, bool detail) {
+void LibraryPage::add_pagination_(StackPanel& content, int page, uint32_t max_page, bool detail) {
     if (max_page <= 1) return;
     StackPanel row;
     row.Orientation(Orientation::Horizontal);
@@ -933,7 +788,7 @@ void LibraryView::add_pagination_(StackPanel& content, int page, uint32_t max_pa
     row.HorizontalAlignment(HorizontalAlignment::Center);
     row.Margin(Thickness{0, 8, 0, 4});
 
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     Button prev = button("上一页", false, 13.0);
     prev.MinWidth(88);
     prev.IsEnabled(page > 1);
@@ -973,7 +828,7 @@ void LibraryView::add_pagination_(StackPanel& content, int page, uint32_t max_pa
 
 // --- cards ------------------------------------------------------------------------------------
 
-UIElement LibraryView::video_card_(const HanimeInfo& item, bool removable) {
+UIElement LibraryPage::video_card_(const HanimeInfo& item, bool removable) {
     auto const pal = palette();
     Grid main;
     ColumnDefinition cover_col;
@@ -1041,7 +896,7 @@ UIElement LibraryView::video_card_(const HanimeInfo& item, bool removable) {
         remove.HorizontalAlignment(HorizontalAlignment::Stretch);
         remove.HorizontalContentAlignment(HorizontalAlignment::Center);
         remove.IsEnabled(!code.empty());
-        std::weak_ptr<LibraryView> weak = weak_from_this();
+        std::weak_ptr<LibraryPage> weak = weak_from_this();
         on_click(remove, [weak, code]() {
             auto self = weak.lock();
             if (self && self->alive_.load()) self->delete_online_(code);
@@ -1053,7 +908,7 @@ UIElement LibraryView::video_card_(const HanimeInfo& item, bool removable) {
     return card(layout, 12, 12);
 }
 
-UIElement LibraryView::playlist_card_(const PlaylistSummary& summary) {
+UIElement LibraryPage::playlist_card_(const PlaylistSummary& summary) {
     Grid main;
     ColumnDefinition cover_col;
     cover_col.Width(GridLength{144, GridUnitType::Pixel});
@@ -1095,7 +950,7 @@ UIElement LibraryView::playlist_card_(const PlaylistSummary& summary) {
 
     Button open = flat_button(main);
     open.VerticalAlignment(VerticalAlignment::Center);
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     const PlaylistSummary captured = summary;
     on_click(open, [weak, captured]() {
         auto self = weak.lock();
@@ -1104,7 +959,7 @@ UIElement LibraryView::playlist_card_(const PlaylistSummary& summary) {
     return card(open, 12, 12);
 }
 
-UIElement LibraryView::history_card_(const HistoryEntry& entry) {
+UIElement LibraryPage::history_card_(const HistoryEntry& entry) {
     auto const pal = palette();
     Grid main;
     ColumnDefinition cover_col;
@@ -1193,7 +1048,7 @@ UIElement LibraryView::history_card_(const HistoryEntry& entry) {
     remove.HorizontalAlignment(HorizontalAlignment::Stretch);
     remove.HorizontalContentAlignment(HorizontalAlignment::Center);
     remove.IsEnabled(!code.empty());
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     on_click(remove, [weak, code]() {
         auto self = weak.lock();
         if (self && self->alive_.load()) self->delete_history_(code);
@@ -1205,7 +1060,7 @@ UIElement LibraryView::history_card_(const HistoryEntry& entry) {
     return card(layout, 12, 12);
 }
 
-void LibraryView::update_download_row_(const DownloadRecord& record) {
+void LibraryPage::update_download_row_(const DownloadRecord& record) {
     auto const pal = palette();
     for (auto& row : download_rows_) {
         if (row.id != record.id) continue;
@@ -1245,9 +1100,9 @@ void LibraryView::update_download_row_(const DownloadRecord& record) {
     }
 }
 
-UIElement LibraryView::download_card_(const DownloadRecord& record) {
+UIElement LibraryPage::download_card_(const DownloadRecord& record) {
     auto const pal = palette();
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     Border card_ui{nullptr};
     {
         Grid main;
@@ -1410,15 +1265,14 @@ UIElement LibraryView::download_card_(const DownloadRecord& record) {
     return card_ui;
 }
 
-void LibraryView::render_downloads_() {
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+void LibraryPage::render_downloads_() {
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     download_rows_.clear();
     StackPanel content;
     content.Spacing(10);
     content.Margin(Thickness{kPageSideMargin, 8, kPageSideMargin, 36});
     content.MaxWidth(kContentMaxWidth);
     content.HorizontalAlignment(HorizontalAlignment::Stretch);
-    add_notice_(content);
 
     // Drop a delete confirmation that refers to a record which has just disappeared.
     if (!pending_delete_id_.empty()) {
@@ -1458,17 +1312,17 @@ void LibraryView::render_downloads_() {
     content_host_.Children().Append(scroll_for(content));
 }
 
-void LibraryView::ensure_downloads_timer_() {
+void LibraryPage::ensure_downloads_timer_() {
     if (downloads_timer_) return;
     downloads_timer_ = winrt::Microsoft::UI::Xaml::DispatcherTimer{};
     downloads_timer_.Interval(winrt::Windows::Foundation::TimeSpan{5000000LL});  // 500 ms
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     downloads_timer_.Tick([weak](IInspectable const&, IInspectable const&) {
         if (auto self = weak.lock()) self->poll_downloads_();
     });
 }
 
-void LibraryView::poll_downloads_() {
+void LibraryPage::poll_downloads_() {
     if (!alive_.load() || tab_ != LibraryTab::Download || phase_ != LoadPhase::Ready) return;
     try {
         std::vector<DownloadRecord> snapshot = services_().get_downloads();
@@ -1482,7 +1336,7 @@ void LibraryView::poll_downloads_() {
     }
 }
 
-void LibraryView::sync_downloads_() {
+void LibraryPage::sync_downloads_() {
     if (!alive_.load()) return;
     try {
         std::vector<DownloadRecord> snapshot = services_().get_downloads();
@@ -1498,15 +1352,14 @@ void LibraryView::sync_downloads_() {
 
 // --- renderers --------------------------------------------------------------------------------
 
-void LibraryView::render_video_list_() {
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+void LibraryPage::render_video_list_() {
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     const bool saves = tab_ == LibraryTab::Favorites;
     StackPanel content;
     content.Spacing(10);
     content.Margin(Thickness{kPageSideMargin, 8, kPageSideMargin, 36});
     content.MaxWidth(kContentMaxWidth);
     content.HorizontalAlignment(HorizontalAlignment::Stretch);
-    add_notice_(content);
 
     if (list_.description && !list_.description->empty()) {
         content.Children().Append(paragraph(*list_.description, 13.0, true));
@@ -1552,14 +1405,13 @@ void LibraryView::render_video_list_() {
     content_host_.Children().Append(scroll_for(content));
 }
 
-void LibraryView::render_online_() {
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+void LibraryPage::render_online_() {
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     StackPanel content;
     content.Spacing(10);
     content.Margin(Thickness{kPageSideMargin, 8, kPageSideMargin, 36});
     content.MaxWidth(kContentMaxWidth);
     content.HorizontalAlignment(HorizontalAlignment::Stretch);
-    add_notice_(content);
 
     Grid toolbar;
     ColumnDefinition title_col;
@@ -1647,14 +1499,13 @@ void LibraryView::render_online_() {
     content_host_.Children().Append(scroll_for(content));
 }
 
-void LibraryView::render_playlists_() {
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+void LibraryPage::render_playlists_() {
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     StackPanel content;
     content.Spacing(10);
     content.Margin(Thickness{kPageSideMargin, 8, kPageSideMargin, 36});
     content.MaxWidth(kContentMaxWidth);
     content.HorizontalAlignment(HorizontalAlignment::Stretch);
-    add_notice_(content);
 
     Grid toolbar;
     ColumnDefinition left_col;
@@ -1697,14 +1548,13 @@ void LibraryView::render_playlists_() {
     content_host_.Children().Append(scroll_for(content));
 }
 
-void LibraryView::render_playlist_detail_() {
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+void LibraryPage::render_playlist_detail_() {
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     StackPanel content;
     content.Spacing(10);
     content.Margin(Thickness{kPageSideMargin, 8, kPageSideMargin, 36});
     content.MaxWidth(kContentMaxWidth);
     content.HorizontalAlignment(HorizontalAlignment::Stretch);
-    add_notice_(content);
 
     Grid top;
     ColumnDefinition back_col;
@@ -1765,15 +1615,14 @@ void LibraryView::render_playlist_detail_() {
     content_host_.Children().Append(scroll_for(content));
 }
 
-void LibraryView::render_history_() {
+void LibraryPage::render_history_() {
     auto const pal = palette();
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     StackPanel content;
     content.Spacing(10);
     content.Margin(Thickness{kPageSideMargin, 8, kPageSideMargin, 36});
     content.MaxWidth(kContentMaxWidth);
     content.HorizontalAlignment(HorizontalAlignment::Stretch);
-    add_notice_(content);
 
     Grid toolbar;
     ColumnDefinition left_col;
@@ -1809,7 +1658,7 @@ void LibraryView::render_history_() {
                 self->render_();
             });
             tools.Children().Append(cancel);
-            Button confirm = button("确认清空", false, 12.5);
+            Button confirm = ghost_button("确认清空?", 12.5);
             confirm.Foreground(brush(pal.danger));
             confirm.BorderBrush(brush(pal.danger));
             on_click(confirm, [weak]() {
@@ -1847,7 +1696,7 @@ void LibraryView::render_history_() {
     content_host_.Children().Append(scroll_for(content));
 }
 
-void LibraryView::open_playlist_(const PlaylistSummary& summary) {
+void LibraryPage::open_playlist_(const PlaylistSummary& summary) {
     if (!alive_.load()) return;
     detail_open_ = true;
     detail_code_ = summary.list_code;
@@ -1858,29 +1707,25 @@ void LibraryView::open_playlist_(const PlaylistSummary& summary) {
     load_();
 }
 
-void LibraryView::go_back_to_playlists_() {
+void LibraryPage::go_back_to_playlists_() {
     if (!alive_.load()) return;
     detail_open_ = false;
-    notice_.clear();
     clear_armed_ = false;
     load_();
 }
 
-void LibraryView::delete_online_(const std::string& video_code) {
+void LibraryPage::delete_online_(const std::string& video_code) {
     if (!alive_.load() || mutating_) return;
     if (csrf_.empty()) {
-        notice_ = "未找到登录令牌（CSRF），登录状态可能已过期。请点击「重新登录」后再删除在线观看记录。";
-        render_();
-        toast_("缺登录令牌，请重新登录后再试");
+        toast_("未找到登录令牌（CSRF），登录状态可能已过期，请重新登录后再删除在线观看记录");
         return;
     }
     if (video_code.empty()) {
-        notice_ = "无法识别这条记录的视频代码，删除失败。";
-        render_();
+        toast_("无法识别这条记录的视频代码，删除失败");
         return;
     }
     mutating_ = true;
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     AppServices* svc = &services_();
     const std::string csrf = csrf_;
     std::thread([weak, svc, video_code, csrf]() {
@@ -1913,10 +1758,10 @@ void LibraryView::delete_online_(const std::string& video_code) {
     }).detach();
 }
 
-void LibraryView::delete_history_(const std::string& video_code) {
+void LibraryPage::delete_history_(const std::string& video_code) {
     if (!alive_.load() || mutating_ || video_code.empty()) return;
     mutating_ = true;
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     AppServices* svc = &services_();
     std::thread([weak, svc, video_code]() {
         std::optional<std::vector<HistoryEntry>> entries;
@@ -1949,10 +1794,10 @@ void LibraryView::delete_history_(const std::string& video_code) {
     }).detach();
 }
 
-void LibraryView::clear_local_history_() {
+void LibraryPage::clear_local_history_() {
     if (!alive_.load() || mutating_) return;
     mutating_ = true;
-    std::weak_ptr<LibraryView> weak = weak_from_this();
+    std::weak_ptr<LibraryPage> weak = weak_from_this();
     AppServices* svc = &services_();
     std::thread([weak, svc]() {
         std::optional<std::vector<HistoryEntry>> entries;
@@ -1986,476 +1831,22 @@ void LibraryView::clear_local_history_() {
     }).detach();
 }
 
-void LibraryView::on_mutation_error_(const std::string& code, const std::string& message) {
+void LibraryPage::on_mutation_error_(const std::string& code, const std::string& message) {
     if (code == "auth") {
         error_code_ = code;
         error_message_ = message;
         phase_ = LoadPhase::AuthRequired;
-        notice_.clear();
         render_();
         toast_(message);
         return;
     }
-    notice_ = message.empty() ? std::string("操作失败，请稍后重试。") : message;
-    render_();
-    toast_(notice_);
-}
-
-// ---------------------------------------------------------------------------------------------
-// Settings view
-// ---------------------------------------------------------------------------------------------
-
-class SettingsView final : public View, public std::enable_shared_from_this<SettingsView> {
-public:
-    SettingsView();
-    UIElement Root() override { return root_; }
-    void OnNavigatedTo() override;
-    void OnNavigatedFrom() override;
-
-private:
-    enum class StatusKind { Neutral, Success, Error };
-
-    void load_();
-    void show_loading_();
-    void show_error_(const std::string& message);
-    void build_form_();
-    void save_();
-    void on_saved_(const Settings& saved);
-    void on_save_failed_(const std::string& code, const std::string& message);
-    void apply_defaults_();
-    void set_status_(const std::string& message, StatusKind kind);
-    int theme_index_(const std::string& theme) const;
-    int quality_index_(const std::string& quality) const;
-    AppServices& services_() { return host().services(); }
-
-    Grid root_{nullptr};
-    Grid body_host_{nullptr};
-    TextBox base_url_box_{nullptr};
-    ComboBox theme_box_{nullptr};
-    ToggleSwitch remember_switch_{nullptr};
-    ComboBox quality_box_{nullptr};
-    Button save_button_{nullptr};
-    TextBlock status_text_{nullptr};
-
-    std::vector<std::string> quality_values_;
-    Settings loaded_{};
-    std::string data_dir_;
-    std::string current_base_;
-
-    uint64_t load_seq_ = 0;
-    uint64_t save_seq_ = 0;
-    bool form_ready_ = false;
-    bool saving_ = false;
-    std::atomic<bool> alive_{true};
-};
-
-SettingsView::SettingsView() {
-    auto const pal = palette();
-    root_ = Grid{};
-    root_.Background(brush(pal.bg));
-    RowDefinition header_row;
-    header_row.Height(GridLength{0, GridUnitType::Auto});
-    RowDefinition body_row;
-    body_row.Height(GridLength{1, GridUnitType::Star});
-    root_.RowDefinitions().Append(header_row);
-    root_.RowDefinitions().Append(body_row);
-
-    Grid frame;
-    frame.Margin(Thickness{kPageSideMargin, 28, kPageSideMargin, 14});
-    frame.MaxWidth(kSettingsMaxWidth);
-    frame.HorizontalAlignment(HorizontalAlignment::Stretch);
-    
-    StackPanel header;
-    header.Spacing(4);
-    header.VerticalAlignment(VerticalAlignment::Center);
-    header.Margin(Thickness{0, 0, 0, 0});
-    header.Children().Append(heading("设置", 30.0));
-    header.Children().Append(paragraph("站点、主题与播放偏好。修改后点击「保存设置」生效。", 13.0, true));
-    Grid::SetColumn(header, 0);
-    frame.Children().Append(header);
-    root_.Children().Append(frame);
-
-    body_host_ = Grid{};
-    body_host_.HorizontalAlignment(HorizontalAlignment::Stretch);
-    body_host_.VerticalAlignment(VerticalAlignment::Stretch);
-    Grid::SetRow(body_host_, 1);
-    root_.Children().Append(body_host_);
-}
-
-void SettingsView::OnNavigatedTo() {
-    alive_.store(true);
-    load_();
-}
-
-void SettingsView::OnNavigatedFrom() {
-    alive_.store(false);
-    ++load_seq_;
-    ++save_seq_;
-}
-
-void SettingsView::show_loading_() {
-    body_host_.Children().Clear();
-    StackPanel panel;
-    panel.HorizontalAlignment(HorizontalAlignment::Center);
-    panel.VerticalAlignment(VerticalAlignment::Center);
-    panel.Spacing(12);
-    ProgressRing ring = spinner(32.0);
-    ring.HorizontalAlignment(HorizontalAlignment::Center);
-    panel.Children().Append(ring);
-    TextBlock label = text("正在读取设置…", 13.5, false, true);
-    label.HorizontalAlignment(HorizontalAlignment::Center);
-    panel.Children().Append(label);
-    body_host_.Children().Append(panel);
-}
-
-void SettingsView::show_error_(const std::string& message) {
-    body_host_.Children().Clear();
-    StackPanel panel = empty_state(L"\uE783", "无法读取设置",
-                                   message.empty() ? "读取设置时出错，请稍后重试。" : message);
-    panel.Margin(Thickness{24, 24, 24, 24});
-    std::weak_ptr<SettingsView> weak = weak_from_this();
-    Button retry = button("重试", true, 13.5);
-    on_click(retry, [weak]() {
-        if (auto self = weak.lock(); self && self->alive_.load()) self->load_();
-    });
-    panel.Children().Append(buttons_row({retry}));
-    body_host_.Children().Append(panel);
-}
-
-void SettingsView::load_() {
-    if (!alive_.load()) return;
-    const uint64_t seq = ++load_seq_;
-    form_ready_ = false;
-    saving_ = false;
-    show_loading_();
-
-    std::weak_ptr<SettingsView> weak = weak_from_this();
-    AppServices* svc = &services_();
-    std::thread([weak, seq, svc]() {
-        std::optional<Settings> value;
-        std::string data_dir, base_url, code, message;
-        try {
-            value = svc->get_settings();
-            data_dir = svc->data_dir();
-            base_url = svc->base_url();
-        } catch (const AppError& error) {
-            code = error.code();
-            message = error.message();
-        } catch (const std::exception& error) {
-            code = "internal";
-            message = error.what();
-        } catch (...) {
-            code = "internal";
-            message = "读取设置时发生未知错误。";
-        }
-        ui_post([weak, seq, value = std::move(value), data_dir = std::move(data_dir),
-                 base_url = std::move(base_url), code = std::move(code),
-                 message = std::move(message)]() mutable {
-            auto self = weak.lock();
-            if (!self || !self->alive_.load() || seq != self->load_seq_) return;
-            if (!value) {
-                self->show_error_(message);
-                return;
-            }
-            self->loaded_ = std::move(*value);
-            self->data_dir_ = std::move(data_dir);
-            self->current_base_ = std::move(base_url);
-            self->build_form_();
-        });
-    }).detach();
-}
-
-int SettingsView::theme_index_(const std::string& theme) const {
-    if (theme == "light") return 1;
-    if (theme == "dark") return 2;
-    return 0;
-}
-
-int SettingsView::quality_index_(const std::string& quality) const {
-    for (size_t i = 0; i < quality_values_.size(); ++i) {
-        if (quality_values_[i] == quality) return static_cast<int>(i);
-    }
-    return -1;
-}
-
-void SettingsView::set_status_(const std::string& message, StatusKind kind) {
-    if (!status_text_) return;
-    status_text_.Text(hs(message));
-    const auto pal = palette();
-    status_text_.Foreground(brush(kind == StatusKind::Error
-                                      ? pal.danger
-                                      : kind == StatusKind::Success ? pal.success : pal.text_muted));
-    status_text_.Visibility(Visibility::Visible);
-}
-
-void SettingsView::build_form_() {
-    if (!body_host_) return;
-    body_host_.Children().Clear();
-    auto const pal = palette();
-    std::weak_ptr<SettingsView> weak = weak_from_this();
-
-    StackPanel content;
-    content.Spacing(0);
-    content.Margin(Thickness{kPageSideMargin, 8, kPageSideMargin, 36});
-    content.HorizontalAlignment(HorizontalAlignment::Stretch);
-    content.MaxWidth(kSettingsMaxWidth);
-
-    // --- site address ---------------------------------------------------------------------
-    content.Children().Append(group_heading(L"\uE774", "站点"));
-    StackPanel site;
-    base_url_box_ = TextBox{};
-    base_url_box_.FontSize(14);
-    base_url_box_.PlaceholderText(hs("https://hanime1.me"));
-    base_url_box_.Text(hs(loaded_.base_url));
-    base_url_box_.HorizontalAlignment(HorizontalAlignment::Stretch);
-    base_url_box_.Margin(Thickness{0, 14, 0, 0});
-    site.Children().Append(setting_title_row(
-        L"\uE774", "站点地址",
-        "可填写域名或完整网址，保存时会自动补全 https:// 并去除末尾的斜杠。切换站点后会退出当前登录状态，需要重新登录。"));
-    site.Children().Append(base_url_box_);
-    content.Children().Append(card(site, 10, 16));
-
-    // --- theme / remember progress --------------------------------------------------------
-    theme_box_ = ComboBox{};
-    theme_box_.Width(170);
-    theme_box_.FontSize(14);
-    theme_box_.Items().Append(winrt::box_value(hs("跟随系统")));
-    theme_box_.Items().Append(winrt::box_value(hs("浅色")));
-    theme_box_.Items().Append(winrt::box_value(hs("深色")));
-    theme_box_.SelectedIndex(theme_index_(loaded_.theme));
-
-    remember_switch_ = ToggleSwitch{};
-    remember_switch_.OnContent(winrt::box_value(hs("开启")));
-    remember_switch_.OffContent(winrt::box_value(hs("关闭")));
-    remember_switch_.IsOn(loaded_.remember_progress);
-
-    // --- preferred quality ----------------------------------------------------------------
-    quality_values_ = {"auto", "4K", "1080P", "720P", "480P"};
-    std::vector<std::string> quality_labels = {"自动（推荐）", "4K", "1080P", "720P", "480P"};
-    if (quality_index_(loaded_.preferred_quality) < 0 && !loaded_.preferred_quality.empty()) {
-        // Preserve a value written by an older/newer build instead of silently replacing it.
-        quality_values_.push_back(loaded_.preferred_quality);
-        quality_labels.push_back(loaded_.preferred_quality + "（当前）");
-    }
-    quality_box_ = ComboBox{};
-    quality_box_.Width(170);
-    quality_box_.FontSize(14);
-    for (const auto& label : quality_labels)
-        quality_box_.Items().Append(winrt::box_value(hs(label)));
-    {
-        const int index = quality_index_(loaded_.preferred_quality);
-        quality_box_.SelectedIndex(index >= 0 ? index : 0);
-    }
-
-    // --- appearance -----------------------------------------------------------------------
-    content.Children().Append(group_heading(L"\uE790", "外观"));
-    StackPanel appearance;
-    appearance.Spacing(8);
-    appearance.Children().Append(settings_row(
-        L"\uE790", "主题",
-        "切换应用配色。选择「跟随系统」时，将跟随 Windows 的浅色 / 深色设置。",
-        theme_box_));
-    appearance.Children().Append(settings_row(
-        L"\uE81C", "记住播放进度",
-        "开启后，播放器会自动从上次观看的位置继续播放；关闭后每次都从头开始。",
-        remember_switch_));
-    content.Children().Append(appearance);
-
-    // --- playback -------------------------------------------------------------------------
-    content.Children().Append(group_heading(L"\uE714", "播放"));
-    StackPanel playback;
-    playback.Spacing(8);
-    playback.Children().Append(settings_row(
-        L"\uE714", "默认清晰度",
-        "播放时优先选择的清晰度，实际可选清晰度取决于影片提供的版本。",
-        quality_box_));
-    content.Children().Append(playback);
-
-    // --- actions --------------------------------------------------------------------------
-    StackPanel actions;
-    actions.Orientation(Orientation::Horizontal);
-    actions.Spacing(10);
-    actions.Margin(Thickness{0, 22, 0, 0});
-    save_button_ = button("保存设置", true, 14.0);
-    save_button_.MinWidth(120);
-    on_click(save_button_, [weak]() {
-        if (auto self = weak.lock(); self && self->alive_.load()) self->save_();
-    });
-    actions.Children().Append(save_button_);
-
-    Button reset = button("恢复默认", false, 14.0);
-    on_click(reset, [weak]() {
-        if (auto self = weak.lock(); self && self->alive_.load()) self->apply_defaults_();
-    });
-    actions.Children().Append(reset);
-    content.Children().Append(actions);
-
-    status_text_ = paragraph("", 13.0, true);
-    status_text_.Margin(Thickness{2, 10, 0, 0});
-    status_text_.Visibility(Visibility::Visible);
-    content.Children().Append(status_text_);
-
-    // --- about / data location ------------------------------------------------------------
-    content.Children().Append(group_heading(L"\uE946", "关于与数据"));
-    StackPanel about;
-    about.Spacing(8);
-
-    auto info_row = [&](const std::string& label, const std::string& value,
-                        bool selectable) -> Grid {
-        Grid row;
-        ColumnDefinition label_col;
-        label_col.Width(GridLength{84, GridUnitType::Pixel});
-        ColumnDefinition value_col;
-        value_col.Width(GridLength{1, GridUnitType::Star});
-        row.ColumnDefinitions().Append(label_col);
-        row.ColumnDefinitions().Append(value_col);
-        TextBlock label_block = text(label, 12.5, false, true);
-        label_block.VerticalAlignment(VerticalAlignment::Top);
-        label_block.Margin(Thickness{0, 1, 0, 0});
-        row.Children().Append(label_block);
-        TextBlock value_block = text(value, 12.5, false, false);
-        value_block.TextWrapping(TextWrapping::Wrap);
-        value_block.VerticalAlignment(VerticalAlignment::Top);
-        value_block.IsTextSelectionEnabled(selectable);
-        Grid::SetColumn(value_block, 1);
-        row.Children().Append(value_block);
-        return row;
-    };
-
-    about.Children().Append(info_row("数据目录", data_dir_, true));
-    about.Children().Append(info_row("当前站点", current_base_, true));
-    about.Children().Append(info_row("应用版本", "Han1me Viewer · WinUI 3（C++/WinRT 原生版）", false));
-    TextBlock footnote = paragraph(
-        "设置、Cookie、本地观看记录均保存在数据目录中。删除数据目录可重置全部本地数据；应用运行期间请勿手动修改这些文件。",
-        12.5, true);
-    footnote.Margin(Thickness{0, 6, 0, 0});
-    about.Children().Append(footnote);
-    content.Children().Append(card(about, 10, 16));
-
-    // Keep the status text below the action row visually attached to the buttons.
-    body_host_.Children().Append(scroll_for(content));
-    form_ready_ = true;
-}
-
-void SettingsView::save_() {
-    if (!alive_.load() || saving_ || !form_ready_ || !base_url_box_ || !theme_box_ ||
-        !remember_switch_ || !quality_box_)
-        return;
-
-    int theme_index = theme_box_.SelectedIndex();
-    if (theme_index < 0 || theme_index > 2) theme_index = 0;
-    const int q_index = quality_box_.SelectedIndex();
-
-    Settings next;
-    next.base_url = us(base_url_box_.Text());
-    next.theme = theme_index == 1 ? "light" : theme_index == 2 ? "dark" : "system";
-    next.remember_progress = remember_switch_.IsOn();
-    next.preferred_quality =
-        (q_index >= 0 && q_index < static_cast<int>(quality_values_.size()))
-            ? quality_values_[static_cast<size_t>(q_index)]
-            : "auto";
-
-    saving_ = true;
-    const uint64_t seq = ++save_seq_;
-    save_button_.IsEnabled(false);
-    save_button_.Content(winrt::box_value(hs("保存中…")));
-    set_status_("正在保存设置…", StatusKind::Neutral);
-
-    std::weak_ptr<SettingsView> weak = weak_from_this();
-    AppServices* svc = &services_();
-    std::thread([weak, seq, svc, next]() {
-        std::optional<Settings> saved;
-        std::string code, message;
-        try {
-            saved = svc->save_settings(next);
-        } catch (const AppError& error) {
-            code = error.code();
-            message = error.message();
-        } catch (const std::exception& error) {
-            code = "internal";
-            message = error.what();
-        } catch (...) {
-            code = "internal";
-            message = "保存设置时发生未知错误。";
-        }
-        ui_post([weak, seq, saved = std::move(saved), code = std::move(code),
-                 message = std::move(message)]() mutable {
-            auto self = weak.lock();
-            if (!self || !self->alive_.load() || seq != self->save_seq_) return;
-            if (saved) {
-                self->on_saved_(*saved);
-            } else {
-                self->on_save_failed_(code, message);
-            }
-        });
-    }).detach();
-}
-
-void SettingsView::on_saved_(const Settings& saved) {
-    saving_ = false;
-    loaded_ = saved;
-    current_base_ = saved.base_url;
-
-    // Reflect normalized values (e.g. the base URL gained https:// and lost its trailing slash).
-    if (base_url_box_) base_url_box_.Text(hs(saved.base_url));
-    if (theme_box_) theme_box_.SelectedIndex(theme_index_(saved.theme));
-    if (remember_switch_) remember_switch_.IsOn(saved.remember_progress);
-    if (quality_box_) {
-        const int index = quality_index_(saved.preferred_quality);
-        if (index >= 0) quality_box_.SelectedIndex(index);
-    }
-    if (save_button_) {
-        save_button_.IsEnabled(true);
-        save_button_.Content(winrt::box_value(hs("保存设置")));
-    }
-    set_status_("设置已保存。", StatusKind::Success);
-
-    // The service already persisted the settings. Apply the new theme preference in place
-    // (persist=false avoids a second write); this view stays mounted, so nothing is reloaded.
-    const std::string theme = saved.theme;
-    host().set_theme(theme, false);
-    host().show_toast(L"设置已保存");
-}
-
-void SettingsView::on_save_failed_(const std::string& code, const std::string& message) {
-    saving_ = false;
-    const std::string detail =
-        message.empty() ? std::string("保存设置时发生未知错误。") : message;
-    if (save_button_) {
-        save_button_.IsEnabled(true);
-        save_button_.Content(winrt::box_value(hs("保存设置")));
-    }
-    set_status_("保存失败：" + detail, StatusKind::Error);
-    if (code == "invalid" && base_url_box_ && detail.find("站点地址") != std::string::npos) {
-        try {
-            base_url_box_.Focus(FocusState::Programmatic);
-        } catch (...) {
-        }
-    }
-    try {
-        host().show_toast(wstr("保存失败：" + detail));
-    } catch (...) {
-    }
-}
-
-void SettingsView::apply_defaults_() {
-    if (!alive_.load() || !form_ready_ || saving_) return;
-    if (base_url_box_) base_url_box_.Text(hs(kDefaultBaseUrl));
-    if (theme_box_) theme_box_.SelectedIndex(0);
-    if (remember_switch_) remember_switch_.IsOn(true);
-    if (quality_box_) {
-        const int index = quality_index_("auto");
-        quality_box_.SelectedIndex(index >= 0 ? index : 0);
-    }
-    set_status_("已填入默认设置，点击「保存设置」后生效。", StatusKind::Neutral);
+    toast_(message.empty() ? std::string("操作失败，请稍后重试。") : message);
 }
 
 }  // namespace
 
 std::shared_ptr<View> make_library_view(const std::string& tab) {
-    return std::make_shared<LibraryView>(tab);
+    return std::make_shared<LibraryPage>(tab);
 }
-
-std::shared_ptr<View> make_settings_view() { return std::make_shared<SettingsView>(); }
 
 }  // namespace hanime::ui
