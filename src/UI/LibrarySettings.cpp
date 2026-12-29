@@ -1083,7 +1083,6 @@ UIElement LibraryView::playlist_card_(const PlaylistSummary& summary) {
     info.Children().Append(title);
 
     TextBlock meta = text("共 " + format_count(summary.total) + " 个视频", 12.5, true, false);
-    meta.Foreground(brush(palette().accent));
     info.Children().Append(meta);
     info.Children().Append(text("列表代码  " + summary.list_code, 11.5, false, true));
     main.Children().Append(info);
@@ -1142,7 +1141,6 @@ UIElement LibraryView::history_card_(const HistoryEntry& entry) {
     }
 
     TextBlock progress = text(history_progress_text(entry), 12.5, true, false);
-    progress.Foreground(brush(pal.accent));
     progress.TextWrapping(TextWrapping::Wrap);
     info.Children().Append(progress);
 
@@ -1180,7 +1178,9 @@ UIElement LibraryView::history_card_(const HistoryEntry& entry) {
     actions.Spacing(8);
     actions.VerticalAlignment(VerticalAlignment::Center);
     actions.Margin(Thickness{10, 0, 0, 0});
-    Button resume = button("继续播放", true, 12.5);
+    Button resume = ghost_button("继续播放", 12.5);
+    resume.HorizontalAlignment(HorizontalAlignment::Stretch);
+    resume.HorizontalContentAlignment(HorizontalAlignment::Center);
     resume.MinWidth(96);
     resume.IsEnabled(!code.empty());
     on_click(resume, [code]() {
@@ -1370,7 +1370,6 @@ UIElement LibraryView::download_card_(const DownloadRecord& record) {
             actions.Children().Append(resume_btn);
         } else if (state == DownloadState::Completed) {
             Button open_btn = ghost_button("打开文件", 12.5);
-            open_btn.Foreground(brush(pal.accent));
             open_btn.HorizontalAlignment(HorizontalAlignment::Stretch);
             open_btn.HorizontalContentAlignment(HorizontalAlignment::Center);
             on_click(open_btn, [weak, path]() {
@@ -1807,7 +1806,6 @@ void LibraryView::render_history_() {
                 auto self = weak.lock();
                 if (!self || !self->alive_.load()) return;
                 self->clear_armed_ = false;
-                self->notice_.clear();
                 self->render_();
             });
             tools.Children().Append(cancel);
@@ -1826,7 +1824,6 @@ void LibraryView::render_history_() {
                 auto self = weak.lock();
                 if (!self || !self->alive_.load() || self->mutating_) return;
                 self->clear_armed_ = true;
-                self->notice_ = "再次点击「确认清空」将删除全部本地观看记录，此操作无法撤销。";
                 self->render_();
             });
             tools.Children().Append(clear);
@@ -1946,7 +1943,6 @@ void LibraryView::delete_history_(const std::string& video_code) {
             }
             self->history_ = std::move(*entries);
             self->clear_armed_ = false;
-            self->notice_ = "已删除这条本地观看记录。";
             self->render_();
             self->toast_("已删除这条本地观看记录");
         });
@@ -1984,7 +1980,6 @@ void LibraryView::clear_local_history_() {
             }
             self->history_ = std::move(*entries);
             self->clear_armed_ = false;
-            self->notice_ = "本地观看记录已清空。";
             self->render_();
             self->toast_("本地观看记录已清空");
         });
