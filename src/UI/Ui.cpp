@@ -182,7 +182,7 @@ Palette palette() {
         soft_hover.A = static_cast<uint8_t>(std::lround(0.28 * 255.0));
         p.accent_soft_hover = PaletteColor{soft_hover, PaletteToken::AccentSoftHover};
         p.danger = PaletteColor{color(0xFF99A4), PaletteToken::Danger};
-        p.success = PaletteColor{color(0x6CCB5F), PaletteToken::Success};
+        p.success = PaletteColor{color(0x57D5AC), PaletteToken::Success};
         p.success_soft = PaletteColor{mix_color(p.bg.value, p.success.value, 0.16), PaletteToken::SuccessSoft};
         p.success_hover = PaletteColor{mix_color(p.bg.value, p.success.value, 0.24), PaletteToken::SuccessHover};
         p.success_pressed = PaletteColor{mix_color(p.bg.value, p.success.value, 0.32), PaletteToken::SuccessPressed};

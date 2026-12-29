@@ -384,8 +384,7 @@ void SettingPage::build_form_() {
         theme_box_));
     appearance.Children().Append(settings_row(
         L"\uE700", "导航栏自动隐藏",
-        "开启后，导航栏默认收起，点击标题栏按钮时以浮层展开，选择页面后自动收起。关闭后，导航栏固定在左侧；"
-        "点击标题栏按钮可在展开与仅显示图标的折叠状态之间切换，并记住该状态。",
+        "开启后，导航栏默认收起，点击标题栏按钮时以浮层展开，选择页面后自动收起。",
         nav_auto_hide_switch_));
 
     content.Children().Append(appearance);

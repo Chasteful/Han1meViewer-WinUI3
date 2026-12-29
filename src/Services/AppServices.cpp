@@ -289,7 +289,6 @@ std::vector<HistoryEntry> load_history_file(const std::string& path) {
 
 std::string embedded_search_asset(const std::string& file) {
     if (file == "genre.json") return std::string(svc::embedded::k_genres);
-    if (file == "genre_av.json") return std::string(svc::embedded::k_av_genres);
     if (file == "sort_option.json") return std::string(svc::embedded::k_sort);
     if (file == "release_date.json") return std::string(svc::embedded::k_dates);
     if (file == "duration.json") return std::string(svc::embedded::k_durations);
@@ -1047,8 +1046,6 @@ SearchOptions AppServices::get_search_options() {
 
     const std::string genre = ensure_array(read_asset(L"genre.json", svc::embedded::k_genres.data()),
                                           embedded_search_asset("genre.json"));
-    const std::string genre_av = ensure_array(read_asset(L"genre_av.json", svc::embedded::k_av_genres.data()),
-                                             embedded_search_asset("genre_av.json"));
     const std::string sort = ensure_array(read_asset(L"sort_option.json", svc::embedded::k_sort.data()),
                                          embedded_search_asset("sort_option.json"));
     const std::string dates =
@@ -1070,7 +1067,6 @@ SearchOptions AppServices::get_search_options() {
 
     SearchOptions options;
     options.genres = parse_option_array(parse_root(genre));
-    options.av_genres = parse_option_array(parse_root(genre_av));
     options.sort = parse_option_array(parse_root(sort));
     options.dates = parse_option_array(parse_root(dates));
     options.durations = parse_option_array(parse_root(durations));

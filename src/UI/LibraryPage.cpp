@@ -1089,7 +1089,11 @@ UIElement LibraryPage::download_card_(const DownloadRecord& record) {
         bar.Foreground(brush(pal.accent));
         bar.Background(brush(pal.chip));
         bar.Margin(Thickness{0, 3, 0, 0});
-        info.Children().Append(bar);
+        
+        if (record.state != DownloadState::Completed) {
+           info.Children().Append(bar);
+        }
+        
         main.Children().Append(info);
 
         DownloadRowUi row;
