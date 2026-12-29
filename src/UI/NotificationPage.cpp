@@ -70,28 +70,10 @@ Grid make_avatar(const HanimeNotification& item) {
     wrap.Width(48);
     wrap.Height(48);
     wrap.VerticalAlignment(VerticalAlignment::Center);
-    if (item.avatar_url && !item.avatar_url->empty()) {
-        Border image = round_image(*item.avatar_url, 44, 44, 22);
-        image.HorizontalAlignment(HorizontalAlignment::Center);
-        image.VerticalAlignment(VerticalAlignment::Center);
-        wrap.Children().Append(image);
-    } else {
-        Border circle;
-        circle.Width(44);
-        circle.Height(44);
-        circle.CornerRadius(CornerRadius{22, 22, 22, 22});
-        circle.Background(brush(pal.accent_soft));
-        circle.HorizontalAlignment(HorizontalAlignment::Center);
-        circle.VerticalAlignment(VerticalAlignment::Center);
-        FontIcon glyph;
-        glyph.Glyph(type_glyph(item.type));
-        glyph.FontSize(19);
-        glyph.Foreground(brush(pal.accent));
-        glyph.HorizontalAlignment(HorizontalAlignment::Center);
-        glyph.VerticalAlignment(VerticalAlignment::Center);
-        circle.Child(glyph);
-        wrap.Children().Append(circle);
-    }
+    Border image = round_image(item.avatar_url.value_or(""), 44, 44, 22, true);
+    image.HorizontalAlignment(HorizontalAlignment::Center);
+    image.VerticalAlignment(VerticalAlignment::Center);
+    wrap.Children().Append(image);
     if (item.is_unread) {
         Border dot;
         dot.Width(10);

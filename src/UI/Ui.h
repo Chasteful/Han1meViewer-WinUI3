@@ -124,7 +124,9 @@ winrt::Microsoft::UI::Xaml::Controls::Button icon_button(std::wstring glyph, std
 winrt::Microsoft::UI::Xaml::Controls::FontIcon icon(std::wstring glyph, double size = 16.0, bool muted = false);
 winrt::Microsoft::UI::Xaml::Controls::Border card(UIElement child, double corner_radius = 12.0, double padding = 14.0);
 winrt::Microsoft::UI::Xaml::Controls::Border chip(std::string label, bool accented = false);
-winrt::Microsoft::UI::Xaml::Controls::Border round_image(std::string url, double width, double height, double radius = 10.0);
+// Rounded image frame. When `default_avatar` is set, the bundled default avatar is shown
+// underneath the picture so it acts as a placeholder until the real image has loaded.
+winrt::Microsoft::UI::Xaml::Controls::Border round_image(std::string url, double width, double height, double radius = 10.0, bool default_avatar = false);
 winrt::Microsoft::UI::Xaml::Controls::ProgressRing spinner(double size = 28.0);
 winrt::Microsoft::UI::Xaml::Controls::StackPanel empty_state(std::wstring glyph, std::string title, std::string subtitle, std::string action_label = {});
 void set_margin(FrameworkElement const& el, double left, double top, double right, double bottom);

@@ -407,13 +407,32 @@ ProgressRing spinner(double size) {
     return r;
 }
 
-Border round_image(std::string url, double width, double height, double radius) {
+constexpr wchar_t kDefaultAvatarUri[] = L"ms-appx:///assets/avatar/user_default_image.jpg";
+
+ImageBrush default_avatar_brush() {
+    BitmapImage bmp;
+    bmp.UriSource(winrt::Windows::Foundation::Uri(kDefaultAvatarUri));
+    ImageBrush fill;
+    fill.ImageSource(bmp);
+    fill.Stretch(Stretch::UniformToFill);
+    return fill;
+}
+
+Border round_image(std::string url, double width, double height, double radius, bool default_avatar) {
     Border frame;
     frame.Width(width);
     frame.Height(height);
     frame.CornerRadius(
         CornerRadius{float(radius), float(radius), float(radius), float(radius)});
-    frame.Background(brush(palette().surface_alt));
+    if (default_avatar) {
+        try {
+            frame.Background(default_avatar_brush());
+        } catch (...) {
+            frame.Background(brush(palette().surface_alt));
+        }
+    } else {
+        frame.Background(brush(palette().surface_alt));
+    }
     RectangleGeometry clip;
     clip.Rect(winrt::Windows::Foundation::Rect{0.0f, 0.0f, float(width), float(height)});
     frame.Clip(clip);

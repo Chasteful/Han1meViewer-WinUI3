@@ -361,8 +361,8 @@ private:
         avatar_info.ColumnDefinitions().Append(user_col_def(GridLength{1, GridUnitType::Star}));
 
         const double avatar_size = mobile_ ? 70.0 : 150.0;
-        UIElement avatar = build_avatar_(profile_.avatar_url, display_name, avatar_size,
-                                         mobile_ ? avatar_size / 2.0 : 10.0);
+        UIElement avatar = round_image(profile_.avatar_url, avatar_size, avatar_size,
+                                       mobile_ ? avatar_size / 2.0 : 10.0, true);
         avatar_info.Children().Append(avatar);
 
         StackPanel info;
@@ -443,27 +443,6 @@ private:
         nav_host_.Visibility(Visibility::Visible);
         content_host_.Visibility(Visibility::Visible);
         update_tabs_();
-    }
-
-    UIElement build_avatar_(const std::string& url, const std::string& name, double size,
-                            double radius) {
-        if (!url.empty()) return round_image(url, size, size, radius);
-        Border b;
-        b.Width(size);
-        b.Height(size);
-        b.CornerRadius(CornerRadius{static_cast<float>(radius), static_cast<float>(radius),
-                                    static_cast<float>(radius), static_cast<float>(radius)});
-        b.Background(brush(0x3A2A39));
-        b.VerticalAlignment(VerticalAlignment::Top);
-        std::wstring w = wstr(name);
-        std::wstring initial = w.empty() ? L"?" : w.substr(0, 1);
-        TextBlock t = text(utf8(initial), std::max(14.0, size * 0.38), true, false);
-        t.Foreground(brush(0xFFFFFF));
-        t.HorizontalAlignment(HorizontalAlignment::Center);
-        t.VerticalAlignment(VerticalAlignment::Center);
-        t.TextAlignment(TextAlignment::Center);
-        b.Child(t);
-        return b;
     }
 
     void append_subscribe_button_(Panel parent, bool stretch) {

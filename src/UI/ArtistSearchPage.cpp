@@ -191,17 +191,7 @@ Button make_artist_card(const ArtistSearchItem& item, double card_width, const s
     body.Spacing(4.0);
 
     std::string avatar = item.avatar_url ? *item.avatar_url : std::string();
-    Border cover = round_image(avatar, side, side, 6.0);
-    if (avatar.empty()) {
-        // No custom artwork: keep the square footprint with a neutral person glyph.
-        FontIcon placeholder;
-        placeholder.Glyph(glyph(0xE77B));
-        placeholder.FontSize(std::min(42.0, side * 0.32));
-        placeholder.Foreground(brush(palette().text_muted));
-        placeholder.HorizontalAlignment(HorizontalAlignment::Center);
-        placeholder.VerticalAlignment(VerticalAlignment::Center);
-        cover.Child(placeholder);
-    }
+    Border cover = round_image(avatar, side, side, 6.0, true);
     body.Children().Append(cover);
 
     TextBlock name;

@@ -983,16 +983,18 @@ private:
         winrt::Microsoft::UI::Xaml::Shapes::Ellipse fallback;
         fallback.Width(size);
         fallback.Height(size);
-        fallback.Fill(ui::brush(pal.accent_soft));
+        try {
+            winrt::Microsoft::UI::Xaml::Media::Imaging::BitmapImage bmp;
+            bmp.UriSource(winrt::Windows::Foundation::Uri(
+                L"ms-appx:///assets/avatar/user_default_image.jpg"));
+            winrt::Microsoft::UI::Xaml::Media::ImageBrush fill;
+            fill.ImageSource(bmp);
+            fill.Stretch(Stretch::UniformToFill);
+            fallback.Fill(fill);
+        } catch (...) {
+            fallback.Fill(ui::brush(pal.accent_soft));
+        }
         face.Children().Append(fallback);
-
-        FontIcon user_icon;
-        user_icon.Glyph(L"\uE77B");
-        user_icon.FontSize(size * 0.47);
-        user_icon.Foreground(ui::brush(pal.accent));
-        user_icon.HorizontalAlignment(HorizontalAlignment::Center);
-        user_icon.VerticalAlignment(VerticalAlignment::Center);
-        face.Children().Append(user_icon);
 
         if (session.logged_in && session.avatar_url && !session.avatar_url->empty()) {
             const std::string local = media_.proxify(*session.avatar_url);

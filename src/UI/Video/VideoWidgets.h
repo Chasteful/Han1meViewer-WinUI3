@@ -66,7 +66,7 @@ Button overlay_icon_button(std::wstring glyph, std::wstring tooltip, FontIcon* o
                            double glyph_size = 18.0);
 Button overlay_text_button(std::wstring label, std::wstring tooltip, double font_size = 12.0);
 
-// Circular avatar: real proxied image when available, otherwise an initial tile.
+// Circular avatar: real proxied image when available, otherwise the bundled default avatar.
 UIElement avatar_for(const std::string& url, const std::string& name, double size);
 
 }  // namespace hanime::ui::video

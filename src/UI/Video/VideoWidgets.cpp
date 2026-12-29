@@ -492,25 +492,10 @@ Button overlay_text_button(std::wstring label, std::wstring tooltip, double font
     return b;
 }
 
-// Circular avatar: real proxied image when available, otherwise an initial tile.
+// Circular avatar: real proxied image when available, otherwise the bundled default avatar.
 UIElement avatar_for(const std::string& url, const std::string& name, double size) {
-    if (!url.empty()) return round_image(url, size, size, size / 2.0);
-    auto const pal = palette();
-    Border b;
-    b.Width(size);
-    b.Height(size);
-    b.CornerRadius(CornerRadius{size / 2.0, size / 2.0, size / 2.0, size / 2.0});
-    b.Background(brush(pal.accent_soft));
-    b.VerticalAlignment(VerticalAlignment::Top);
-    std::wstring w = wstr(name);
-    std::wstring initial = w.empty() ? L"?" : w.substr(0, 1);
-    TextBlock t = text(utf8(initial), std::max(11.0, size * 0.38), true, false);
-    t.Foreground(brush(pal.accent));
-    t.HorizontalAlignment(HorizontalAlignment::Center);
-    t.VerticalAlignment(VerticalAlignment::Center);
-    t.TextAlignment(TextAlignment::Center);
-    b.Child(t);
-    return b;
+    (void)name;
+    return round_image(url, size, size, size / 2.0, true);
 }
 
 }  // namespace hanime::ui::video
