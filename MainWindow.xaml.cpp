@@ -90,6 +90,13 @@ public:
                 return {};
             }
         });
+        media_.set_referer_provider([this]() -> std::string {
+            try {
+                return services_.base_url() + "/";
+            } catch (...) {
+                return {};
+            }
+        });
     }
 
     AppServices& services() override { return services_; }

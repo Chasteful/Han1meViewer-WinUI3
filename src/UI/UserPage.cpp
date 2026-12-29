@@ -150,10 +150,8 @@ private:
 
     // ------------------------------------------------------------------ build
     void build() {
-        auto const pal = palette();
         auto weak = weak_from_this();
         root_ = Grid{};
-        root_.Background(brush(pal.bg));
 
         page_ = StackPanel{};
         page_.HorizontalAlignment(HorizontalAlignment::Stretch);

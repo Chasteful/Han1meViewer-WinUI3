@@ -613,6 +613,10 @@ struct MediaProxy::Impl {
     mutable std::mutex cookie_mutex;
     MediaProxy::CookieProvider cookie_provider;
 
+    // Optional upstream Referer provider -------------------------------------
+    mutable std::mutex referer_mutex;
+    MediaProxy::RefererProvider referer_provider;
+
     // Loopback listener -------------------------------------------------------
     SOCKET listen_socket = INVALID_SOCKET;
     std::thread accept_thread;
@@ -656,6 +660,7 @@ struct MediaProxy::Impl {
     bool token_matches(std::string_view path) const;
 
     std::string get_cookie(const std::string& upstream_url) const;
+    std::string get_referer() const;
     bool send_all(SOCKET s, const char* data, std::size_t len) const;
     void send_simple(SOCKET s, int status, const std::string& body, const std::string& content_type,
                      bool head_only) const;
@@ -842,6 +847,23 @@ std::string MediaProxy::Impl::get_cookie(const std::string& upstream_url) const 
     } catch (...) {
         return {};
     }
+}
+
+std::string MediaProxy::Impl::get_referer() const {
+    MediaProxy::RefererProvider provider;
+    {
+        std::lock_guard<std::mutex> lock(referer_mutex);
+        provider = referer_provider;
+    }
+    std::string referer;
+    if (provider) {
+        try {
+            referer = strip_crlf(provider());
+        } catch (...) {
+        }
+    }
+    if (referer.empty()) referer = kDefaultReferer;
+    return referer;
 }
 
 // ---------------------------------------------------------------------------
@@ -1279,7 +1301,7 @@ void MediaProxy::Impl::handle_connection(SOCKET client) {
     };
     add_header("Accept: */*");
     add_header("Accept-Encoding: identity");
-    add_header(std::string("Referer: ") + kDefaultReferer);
+    add_header(std::string("Referer: ") + get_referer());
     if (!cookie.empty()) add_header("Cookie: " + cookie);
     if (!range.empty()) add_header("Range: " + range);
     if (!if_range.empty()) add_header("If-Range: " + if_range);
@@ -1381,6 +1403,11 @@ MediaProxy::~MediaProxy() {
 void MediaProxy::set_cookie_provider(CookieProvider provider) {
     std::lock_guard<std::mutex> lock(impl_->cookie_mutex);
     impl_->cookie_provider = std::move(provider);
+}
+
+void MediaProxy::set_referer_provider(RefererProvider provider) {
+    std::lock_guard<std::mutex> lock(impl_->referer_mutex);
+    impl_->referer_provider = std::move(provider);
 }
 
 void MediaProxy::start() { impl_->start(); }

@@ -197,13 +197,73 @@ std::string digit_string(const std::string& s) {
 // DOM adapter over Lexbor
 // ---------------------------------------------------------------------------------------------
 
+// hanime1.asia 等镜像站会给页面内所有 id / class 加一个站点前缀（例如
+// `hanime1_asia-user-modal-trigger`、`hanime1_asia-horizontal-card`），而解析器里的
+// 选择器统一按 hanime1.me 的无前缀名字书写。DOM 建好后、任何查询开始前剥离这类前缀，
+// 所有 parse_* 就同时兼容主站与镜像站。
+std::string strip_mirror_prefix(std::string_view value, bool& changed) {
+    constexpr std::string_view kMirrorPrefix = "hanime1_";
+    std::string out;
+    out.reserve(value.size());
+    size_t i = 0;
+    while (i < value.size()) {
+        while (i < value.size() && std::isspace(static_cast<unsigned char>(value[i]))) ++i;
+        const size_t start = i;
+        while (i < value.size() && !std::isspace(static_cast<unsigned char>(value[i]))) ++i;
+        if (i == start) break;
+        std::string_view token(value.data() + start, i - start);
+        if (token.size() > kMirrorPrefix.size() &&
+            token.substr(0, kMirrorPrefix.size()) == kMirrorPrefix) {
+            const size_t dash = token.find('-', kMirrorPrefix.size());
+            if (dash != std::string_view::npos && dash + 1 < token.size()) {
+                token.remove_prefix(dash + 1);
+                changed = true;
+            }
+        }
+        if (!out.empty()) out.push_back(' ');
+        out.append(token);
+    }
+    return out;
+}
+
+void normalize_mirror_prefix_attr(El* el, std::string_view name) {
+    size_t len = 0;
+    const lxb_char_t* raw = lxb_dom_element_get_attribute(
+        el, reinterpret_cast<const lxb_char_t*>(name.data()), name.size(), &len);
+    if (raw == nullptr || len == 0) return;
+    bool changed = false;
+    const std::string cleaned = strip_mirror_prefix(
+        std::string_view(reinterpret_cast<const char*>(raw), len), changed);
+    if (!changed) return;
+    lxb_dom_element_set_attribute(
+        el, reinterpret_cast<const lxb_char_t*>(name.data()), name.size(),
+        reinterpret_cast<const lxb_char_t*>(cleaned.data()), cleaned.size());
+}
+
+void normalize_mirror_prefix_tree(Node* node) {
+    if (node == nullptr) return;
+    if (node->type == LXB_DOM_NODE_TYPE_ELEMENT) {
+        El* el = lxb_dom_interface_element(node);
+        normalize_mirror_prefix_attr(el, "id");
+        normalize_mirror_prefix_attr(el, "class");
+    }
+    for (Node* child = node->first_child; child != nullptr; child = child->next) {
+        normalize_mirror_prefix_tree(child);
+    }
+}
+
 struct Document {
     lxb_html_document_t* doc = nullptr;
 
     explicit Document(const std::string& html) {
         doc = lxb_html_document_create();
         if (doc != nullptr) {
-            lxb_html_document_parse(doc, reinterpret_cast<const lxb_char_t*>(html.data()), html.size());
+            const lxb_status_t status =
+                lxb_html_document_parse(doc, reinterpret_cast<const lxb_char_t*>(html.data()), html.size());
+            if (status == LXB_STATUS_OK) {
+                normalize_mirror_prefix_tree(
+                    lxb_dom_interface_node(lxb_dom_document_element(&doc->dom_document)));
+            }
         }
     }
     ~Document() {

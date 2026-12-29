@@ -31,6 +31,11 @@ public:
     using CookieProvider = std::function<std::string(const std::string& upstream_url)>;
     void set_cookie_provider(CookieProvider provider);
 
+    // Optional provider for the upstream Referer header. Callers should return the configured
+    // site origin (e.g. "https://hanime1.asia/"); when absent or empty the default is used.
+    using RefererProvider = std::function<std::string()>;
+    void set_referer_provider(RefererProvider provider);
+
     // Starts a loopback server on an ephemeral port with a random path token. Idempotent.
     // Throws hanime::AppError on bind/listen failure.
     void start();

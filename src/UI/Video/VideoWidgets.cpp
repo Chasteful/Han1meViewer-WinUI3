@@ -291,7 +291,7 @@ Button make_rating_half(bool like_side, PathIcon& out_icon, TextBlock& out_label
 }
 
 Border make_rating_divider() {
-    // hanime1.me: .like-buttons-divider { color: hsla(0, 0%, 100%, .2); transform: scale(.5, 2); }
+    // .like-buttons-divider { color: hsla(0, 0%, 100%, .2); transform: scale(.5, 2); }
     // The site draws a "|" glyph and stretches it into a hairline about as tall as the pill's
     // content. A 1x20 Border reproduces that at this pill's 32px height; use the palette's text
     // so it is 20% white on the dark theme and still visible on the light one.

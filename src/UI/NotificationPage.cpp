@@ -175,24 +175,6 @@ Button make_notification_card(const HanimeNotification& item) {
     card.Padding(Thickness{14, 12, 14, 12});
     card.CornerRadius(CornerRadius{10, 10, 10, 10});
     card.BorderThickness(Thickness{1, 1, 1, 1});
-    if (item.is_unread) {
-        card.Background(brush(pal.accent_soft));
-        card.BorderBrush(brush(pal.accent));
-    } else {
-        card.Background(brush(pal.card));
-        card.BorderBrush(brush(pal.border));
-    }
-    auto res = card.Resources();
-    const PaletteColor bg = item.is_unread ? pal.accent_soft : pal.card;
-    const PaletteColor hover = item.is_unread ? pal.accent_soft_hover : pal.card_hover;
-    const PaletteColor pressed = item.is_unread ? pal.accent_soft_hover : pal.card_pressed;
-    const PaletteColor border = item.is_unread ? pal.accent : pal.border;
-    res.Insert(winrt::box_value(L"ButtonBackground"), brush(bg));
-    res.Insert(winrt::box_value(L"ButtonBackgroundPointerOver"), brush(hover));
-    res.Insert(winrt::box_value(L"ButtonBackgroundPressed"), brush(pressed));
-    res.Insert(winrt::box_value(L"ButtonBorderBrush"), brush(border));
-    res.Insert(winrt::box_value(L"ButtonBorderBrushPointerOver"), brush(border));
-    res.Insert(winrt::box_value(L"ButtonBorderBrushPressed"), brush(border));
     return card;
 }
 
@@ -291,9 +273,7 @@ NotificationsView::NotificationsView() {
     titles.Children().Append(subtitle);
     header_frame.Children().Append(titles);
 
-    all_read_button_ = button("全部已读", false, 13.5);
-    all_read_button_.Padding(Thickness{12, 6, 12, 7});
-    all_read_button_.CornerRadius(CornerRadius{6, 6, 6, 6});
+    all_read_button_ = ghost_button("全部已读", 13.5);
     all_read_button_.VerticalAlignment(VerticalAlignment::Center);
     all_read_button_.Margin(Thickness{12, 0, 0, 0});
     StackPanel all_read_content;
@@ -302,10 +282,8 @@ NotificationsView::NotificationsView() {
     FontIcon done_icon;
     done_icon.Glyph(L"\uE8FB");
     done_icon.FontSize(14);
-    done_icon.Foreground(brush(palette().accent));
     done_icon.VerticalAlignment(VerticalAlignment::Center);
     all_read_label_ = text("全部已读", 13.5, false, false);
-    all_read_label_.Foreground(brush(palette().accent));
     all_read_label_.VerticalAlignment(VerticalAlignment::Center);
     all_read_content.Children().Append(done_icon);
     all_read_content.Children().Append(all_read_label_);

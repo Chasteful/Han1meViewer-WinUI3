@@ -33,6 +33,7 @@ $sources = @(
     @{ Src = 'src\Services\DownloadManager.cpp'; Obj = 'DownloadManager.obj' },
     @{ Src = 'src\Services\HttpClient.cpp'; Obj = 'HttpClient.obj' },
     @{ Src = 'src\Services\ServiceInternals.cpp'; Obj = 'ServiceInternals.obj' },
+    @{ Src = 'src\Services\UserAgent.cpp'; Obj = 'UserAgent.obj' },
     @{ Src = 'tests\native\bridge_main.cpp'; Obj = 'bridge_main.obj' },
     @{ Src = 'tests\native\parser_bridge.cpp'; Obj = 'parser_bridge.obj' },
     @{ Src = 'tests\native\service_bridge.cpp'; Obj = 'service_bridge.obj' },

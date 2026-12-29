@@ -5,6 +5,7 @@ parser_bridge.cpp). Fixtures, assertions and error-code checks avoid weakening t
 original C++ suite.
 """
 import json
+import re
 
 from hanime_harness import call, check, eq, ne, contains, not_contains, raises_error, test
 
@@ -314,6 +315,33 @@ def parse_home_without_content_is_empty_and_does_not_panic():
     check(home["banner"] is None)
     eq(home["latest_release"], [])
     eq(home["new_anime_trailer"], [])
+
+
+@test
+def parse_home_ignores_mirror_site_id_and_class_prefixes():
+    # hanime1.asia serves the same markup with every id/class token prefixed by
+    # "hanime1_asia-" (e.g. id="hanime1_asia-user-modal-trigger"). The parser must
+    # still see the same account and cards as on hanime1.me.
+    def prefix_tokens(match):
+        name, value = match.group(1), match.group(2)
+        tokens = " ".join("hanime1_asia-" + t for t in value.split())
+        return name + '="' + tokens + '"'
+
+    html = re.sub(r'(id|class)="([^"]*)"', prefix_tokens, home_fixture())
+    asia = "https://hanime1.asia"
+    home = call("parser.parse_home", html=html, base=asia)
+    eq(home["csrf_token"], "tok123")
+    eq(home["username"], "Tester")
+    eq(home["user_id"], "4242")
+    eq(home["avatar_url"], asia + "/images/avatar.png")
+    check(home["banner"] is not None)
+    eq(home["banner"]["title"], "Banner Title")
+    eq(home["banner"]["description"], "Banner desc")
+    eq(len(home["latest_release"]), 1)
+    eq(home["latest_release"][0]["video_code"], "1000")
+    eq(home["latest_release"][0]["title"], "Card 0")
+    eq(len(home["new_anime_trailer"]), 1)
+    eq(home["new_anime_trailer"][0]["video_code"], "9001")
 
 
 # ---------------------------------------------------------------------------------------------

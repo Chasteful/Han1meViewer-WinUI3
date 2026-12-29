@@ -319,6 +319,22 @@ Button button(std::string label, bool primary, double font_size) {
     return b;
 }
 
+void style_filter_button(Button const& b, bool active, bool compact) {
+    b.FontSize(compact ? 12.0 : 13.0);
+    b.FontWeight(active ? FontWeights::SemiBold() : FontWeights::Normal());
+    b.Padding(Thickness{compact ? 13.0 : 16.0, 6.0, compact ? 13.0 : 16.0, 6.0});
+    b.MinWidth(0);
+    b.MinHeight(0);
+    b.CornerRadius(CornerRadius{18, 18, 18, 18});
+    b.BorderThickness(Thickness{0, 0, 0, 0});
+}
+
+Button filter_button(std::string label, bool active, bool compact) {
+    Button b;
+    b.Content(box_value(hs(label)));
+    style_filter_button(b, active, compact);
+    return b;
+}
 Button ghost_button(std::string label, double font_size) {
     Button b;
     b.Content(box_value(hs(label)));
@@ -332,29 +348,6 @@ Button ghost_button(std::string label, double font_size) {
     return b;
 }
 
-void style_filter_button(Button const& b, bool active, bool compact) {
-    b.FontSize(compact ? 12.0 : 13.0);
-    b.FontWeight(active ? FontWeights::SemiBold() : FontWeights::Normal());
-    b.Padding(Thickness{compact ? 13.0 : 16.0, 6.0, compact ? 13.0 : 16.0, 6.0});
-    b.MinWidth(0);
-    b.MinHeight(0);
-    b.CornerRadius(CornerRadius{18, 18, 18, 18});
-    b.Background(brush(active ? 0x3A3A3A : 0xFFFFFF, 0.1));
-    b.Foreground(brush(active ? 0xFFFFFF : 0xCFCFCF, 0.1));
-    b.BorderThickness(Thickness{0, 0, 0, 0});
-    auto res = b.Resources();
-    res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(active ? 0x454545 : 0x2C2C2C));
-    res.Insert(box_value(L"ButtonBackgroundPressed"), brush(0x303030));
-    res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(0xFFFFFF, 0.0));
-    res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(0xFFFFFF, 0.0));
-}
-
-Button filter_button(std::string label, bool active, bool compact) {
-    Button b;
-    b.Content(box_value(hs(label)));
-    style_filter_button(b, active, compact);
-    return b;
-}
 
 FontIcon icon(std::wstring glyph, double size, bool muted) {
     FontIcon ic;
