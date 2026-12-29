@@ -252,6 +252,8 @@ struct Settings {
     std::string theme = "system";  // system | light | dark
     bool remember_progress = true;
     std::string preferred_quality = "auto";  // auto | 4K | 1080P | 720P | 480P
+    bool nav_auto_hide = true;   // overlay pane that auto-closes; false keeps a docked pane
+    bool nav_collapsed = false;  // icon-only pane state when nav_auto_hide is false
     bool operator==(const Settings&) const = default;
 };
 

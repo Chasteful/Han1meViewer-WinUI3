@@ -46,6 +46,8 @@ public:
 
     virtual void show_toast(const std::wstring& message) = 0;
     virtual void set_theme(const std::string& preference, bool persist = true) = 0;
+    // Applies navigation pane preferences that are already persisted by AppServices.
+    virtual void apply_navigation_settings(bool auto_hide, bool collapsed) {}
     virtual bool is_dark() const = 0;
     virtual std::string theme_preference() const = 0;
     virtual winrt::Microsoft::UI::Dispatching::DispatcherQueue dispatcher() const = 0;

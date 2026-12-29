@@ -1992,7 +1992,10 @@ HanimeVideo parse_video(const std::string& html, const std::string& base) {
                 std::optional<std::string> resolution_attr;
                 if (auto s = attr(source, "size"); s && !s->empty()) resolution_attr = s;
                 else if (auto l = attr(source, "label"); l && !l->empty()) resolution_attr = l;
-                const std::string src = abs_attr(source, "src", base);
+                // The updated site defers playback URLs in `data-src` (the player script
+                // copies them into `src` before playback), so accept either attribute.
+                std::string src = abs_attr(source, "src", base);
+                if (src.empty()) src = abs_attr(source, "data-src", base);
                 const auto video_type = attr(source, "type");
                 collector.insert(resolution_attr, src, video_type);
             }

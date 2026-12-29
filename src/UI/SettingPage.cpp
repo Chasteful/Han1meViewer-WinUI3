@@ -153,6 +153,7 @@ private:
     Grid body_host_{nullptr};
     TextBox base_url_box_{nullptr};
     ComboBox theme_box_{nullptr};
+    ToggleSwitch nav_auto_hide_switch_{nullptr};
     ToggleSwitch remember_switch_{nullptr};
     ComboBox quality_box_{nullptr};
     Button save_button_{nullptr};
@@ -350,6 +351,11 @@ void SettingPage::build_form_() {
     remember_switch_.OffContent(winrt::box_value(hs("关闭")));
     remember_switch_.IsOn(loaded_.remember_progress);
 
+    nav_auto_hide_switch_ = ToggleSwitch{};
+    nav_auto_hide_switch_.OnContent(winrt::box_value(hs("开启")));
+    nav_auto_hide_switch_.OffContent(winrt::box_value(hs("关闭")));
+    nav_auto_hide_switch_.IsOn(loaded_.nav_auto_hide);
+
     // --- preferred quality ----------------------------------------------------------------
     quality_values_ = {"auto", "4K", "1080P", "720P", "480P"};
     std::vector<std::string> quality_labels = {"自动（推荐）", "4K", "1080P", "720P", "480P"};
@@ -377,15 +383,21 @@ void SettingPage::build_form_() {
         "切换应用配色。选择「跟随系统」时，将跟随 Windows 的浅色 / 深色设置。",
         theme_box_));
     appearance.Children().Append(settings_row(
-        L"\uE81C", "记住播放进度",
-        "开启后，播放器会自动从上次观看的位置继续播放；关闭后每次都从头开始。",
-        remember_switch_));
+        L"\uE700", "导航栏自动隐藏",
+        "开启后，导航栏默认收起，点击标题栏按钮时以浮层展开，选择页面后自动收起。关闭后，导航栏固定在左侧；"
+        "点击标题栏按钮可在展开与仅显示图标的折叠状态之间切换，并记住该状态。",
+        nav_auto_hide_switch_));
+
     content.Children().Append(appearance);
 
     // --- playback -------------------------------------------------------------------------
     content.Children().Append(group_heading(L"\uE714", "播放"));
     StackPanel playback;
     playback.Spacing(8);
+        appearance.Children().Append(settings_row(
+        L"\uE81C", "记住播放进度",
+        "开启后，播放器会自动从上次观看的位置继续播放；关闭后每次都从头开始。",
+        remember_switch_));
     playback.Children().Append(settings_row(
         L"\uE714", "默认清晰度",
         "播放时优先选择的清晰度，实际可选清晰度取决于影片提供的版本。",
@@ -460,7 +472,7 @@ void SettingPage::build_form_() {
 
 void SettingPage::save_() {
     if (!alive_.load() || saving_ || !form_ready_ || !base_url_box_ || !theme_box_ ||
-        !remember_switch_ || !quality_box_)
+        !remember_switch_ || !quality_box_ || !nav_auto_hide_switch_)
         return;
 
     int theme_index = theme_box_.SelectedIndex();
@@ -471,6 +483,8 @@ void SettingPage::save_() {
     next.base_url = us(base_url_box_.Text());
     next.theme = theme_index == 1 ? "light" : theme_index == 2 ? "dark" : "system";
     next.remember_progress = remember_switch_.IsOn();
+    next.nav_auto_hide = nav_auto_hide_switch_.IsOn();
+    next.nav_collapsed = loaded_.nav_collapsed;
     next.preferred_quality =
         (q_index >= 0 && q_index < static_cast<int>(quality_values_.size()))
             ? quality_values_[static_cast<size_t>(q_index)]
@@ -520,6 +534,7 @@ void SettingPage::on_saved_(const Settings& saved) {
     // Reflect normalized values (e.g. the base URL gained https:// and lost its trailing slash).
     if (base_url_box_) base_url_box_.Text(hs(saved.base_url));
     if (theme_box_) theme_box_.SelectedIndex(theme_index_(saved.theme));
+    if (nav_auto_hide_switch_) nav_auto_hide_switch_.IsOn(saved.nav_auto_hide);
     if (remember_switch_) remember_switch_.IsOn(saved.remember_progress);
     if (quality_box_) {
         const int index = quality_index_(saved.preferred_quality);
@@ -535,6 +550,7 @@ void SettingPage::on_saved_(const Settings& saved) {
     // (persist=false avoids a second write); this view stays mounted, so nothing is reloaded.
     const std::string theme = saved.theme;
     host().set_theme(theme, false);
+    host().apply_navigation_settings(saved.nav_auto_hide, saved.nav_collapsed);
     host().show_toast(L"设置已保存");
 }
 
@@ -563,6 +579,7 @@ void SettingPage::apply_defaults_() {
     if (!alive_.load() || !form_ready_ || saving_) return;
     if (base_url_box_) base_url_box_.Text(hs(kDefaultBaseUrl));
     if (theme_box_) theme_box_.SelectedIndex(0);
+    if (nav_auto_hide_switch_) nav_auto_hide_switch_.IsOn(true);
     if (remember_switch_) remember_switch_.IsOn(true);
     if (quality_box_) {
         const int index = quality_index_("auto");

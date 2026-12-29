@@ -78,6 +78,8 @@ public:
         }
         theme_pref_ = normalise_theme(settings_.theme);
         is_dark_ = theme_pref_ == "dark" || (theme_pref_ == "system" && system_is_dark());
+        nav_auto_hide_ = settings_.nav_auto_hide;
+        nav_collapsed_ = settings_.nav_collapsed;
         dispatcher_ = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
         media_.set_cookie_provider([this](const std::string& url) -> std::string {
             try {
@@ -258,6 +260,12 @@ public:
         apply_theme();
     }
 
+    void apply_navigation_settings(bool auto_hide, bool collapsed) override {
+        nav_auto_hide_ = auto_hide;
+        nav_collapsed_ = collapsed;
+        apply_nav_presentation_();
+    }
+
     void on_background_session_refresh() {
         if (alive_) rebuild_session_avatar();
     }
@@ -333,7 +341,6 @@ private:
     }
 
     void refresh_video_chrome_() {
-        const bool immersive = theater_active_ || fullscreen_active_ || compact_active_;
         const bool hide_titlebar = fullscreen_active_ || compact_active_;
         try {
             if (titlebar_) {
@@ -345,11 +352,50 @@ private:
             }
         } catch (...) {
         }
+        // While immersive video modes are active the pane is hidden as a left-minimal overlay.
+        // Leaving them restores the configured docked / auto-hide presentation.
+        apply_nav_presentation_();
+    }
+
+    bool nav_overlay_active_() const {
+        return nav_auto_hide_ || theater_active_ || fullscreen_active_ || compact_active_;
+    }
+
+    // Auto-hide (the default) uses a light-dismiss LeftMinimal overlay that is closed until the
+    // title bar button opens it. Turning auto-hide off docks the pane in Left mode: the same
+    // button then switches between the expanded pane and the icon-only compact rail.
+    void apply_nav_presentation_() {
+        if (!nav_) return;
         try {
-            // The navigation pane is always a light-dismiss overlay (LeftMinimal), so entering
-            // immersive video modes only closes it; it stays fully usable from the title bar
-            // toggle while the video keeps the full page width.
-            if (nav_ && immersive) nav_.IsPaneOpen(false);
+            if (nav_overlay_active_()) {
+                nav_.PaneDisplayMode(NavigationViewPaneDisplayMode::LeftMinimal);
+                nav_.IsPaneOpen(false);
+            } else {
+                nav_.PaneDisplayMode(NavigationViewPaneDisplayMode::Left);
+                nav_.IsPaneOpen(!nav_collapsed_);
+            }
+        } catch (...) {
+        }
+    }
+
+    void toggle_nav_pane_() {
+        if (!nav_) return;
+        try {
+            if (nav_overlay_active_()) {
+                nav_.IsPaneOpen(!nav_.IsPaneOpen());
+                return;
+            }
+            const bool open = !nav_.IsPaneOpen();
+            nav_.IsPaneOpen(open);
+            const bool collapsed = !open;
+            if (nav_collapsed_ == collapsed) return;
+            nav_collapsed_ = collapsed;
+            try {
+                Settings s = services_.get_settings();
+                s.nav_collapsed = collapsed;
+                settings_ = services_.save_settings(s);
+            } catch (...) {
+            }
         } catch (...) {
         }
     }
@@ -628,10 +674,7 @@ private:
         nav_toggle.Height(36);
         nav_toggle.Margin(Thickness{8, 0, 2, 0});
         nav_toggle.VerticalAlignment(VerticalAlignment::Center);
-        ui::on_click(nav_toggle, [this]() {
-            if (!nav_) return;
-            nav_.IsPaneOpen(!nav_.IsPaneOpen());
-        });
+        ui::on_click(nav_toggle, [this]() { toggle_nav_pane_(); });
         titlebar.Children().Append(nav_toggle);
 
         back_btn_ = ui::icon_button(L"\uE72B", L"返回");
@@ -706,13 +749,17 @@ private:
         nav.IsPaneToggleButtonVisible(false);
         nav.IsSettingsVisible(false);
         nav.IsBackButtonVisible(NavigationViewBackButtonVisible::Collapsed);
-        // Always present the pane as an overlay: opening/closing the navigation must never
-        // re-measure or narrow the page. LeftMinimal keeps a real, populated pane above the
-        // content (with light-dismiss) instead of hiding it while an immersive video plays.
-        nav.PaneDisplayMode(NavigationViewPaneDisplayMode::LeftMinimal);
+        // Auto-hide presents the pane as a light-dismiss overlay (LeftMinimal) that never
+        // re-measures the page. With auto-hide off it is docked in Left mode, where closing
+        // collapses it to the icon-only compact rail instead of hiding it completely.
+        if (nav_overlay_active_()) {
+            nav.PaneDisplayMode(NavigationViewPaneDisplayMode::LeftMinimal);
+        } else {
+            nav.PaneDisplayMode(NavigationViewPaneDisplayMode::Left);
+        }
         nav.OpenPaneLength(240.0);
         nav.CompactPaneLength(48.0);
-        nav.IsPaneOpen(false);
+        nav.IsPaneOpen(nav_overlay_active_() ? false : !nav_collapsed_);
         nav.AlwaysShowHeader(false);
         nav.IsTitleBarAutoPaddingEnabled(false);
         nav.Background(mica_active_ ? ui::brush(0x000000, 0.0) : ui::brush(pal.bg));
@@ -771,7 +818,7 @@ private:
                 if (index < 0 || index >= static_cast<int>(nav_items_.size())) return;
                 const NavEntry entry = nav_items_[static_cast<size_t>(index)];
                 navigate_impl(entry.route, entry.param);
-                nav_.IsPaneOpen(false);
+                if (nav_overlay_active_()) nav_.IsPaneOpen(false);
             } catch (...) {
             }
         });
@@ -999,6 +1046,8 @@ private:
     MediaProxy media_;
     Settings settings_{};
     std::string theme_pref_ = "system";
+    bool nav_auto_hide_ = true;
+    bool nav_collapsed_ = false;
     bool is_dark_ = true;
     bool closed_ = false;
     bool mica_active_ = false;

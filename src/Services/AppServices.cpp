@@ -197,6 +197,12 @@ Settings load_settings_file(const std::string& path) {
             const std::string trimmed = svc::trim_utf8(*quality);
             settings.preferred_quality = trimmed.empty() ? "auto" : trimmed;
         }
+        if (const auto it = root.find("navAutoHide"); it != root.end() && it->is_boolean()) {
+            settings.nav_auto_hide = it->get<bool>();
+        }
+        if (const auto it = root.find("navCollapsed"); it != root.end() && it->is_boolean()) {
+            settings.nav_collapsed = it->get<bool>();
+        }
     } catch (...) {
         return Settings{};
     }
@@ -209,6 +215,8 @@ std::string settings_to_json(const Settings& settings) {
         {"theme", settings.theme},
         {"rememberProgress", settings.remember_progress},
         {"preferredQuality", settings.preferred_quality},
+        {"navAutoHide", settings.nav_auto_hide},
+        {"navCollapsed", settings.nav_collapsed},
     };
     return root.dump(2);
 }
@@ -690,6 +698,8 @@ Settings AppServices::save_settings(const Settings& next) {
     const std::string quality = svc::trim_utf8(next.preferred_quality);
     saved.preferred_quality = quality.empty() ? "auto" : quality;
     saved.remember_progress = next.remember_progress;
+    saved.nav_auto_hide = next.nav_auto_hide;
+    saved.nav_collapsed = next.nav_collapsed;
 
     const std::string previous_base = d.base_url;
     // Persist first: a failed write leaves the in-memory state untouched.

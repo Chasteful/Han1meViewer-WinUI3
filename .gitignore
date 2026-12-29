@@ -18,6 +18,8 @@ vcpkg_downloads/
 Testing/
 *.log
 *.pdb
+__pycache__/
+*.pyc
 /Generated Files/
 /obj/
 /xgc/

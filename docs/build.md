@@ -49,13 +49,11 @@ $msbuild = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBui
 
 ### 测试
 
-可直接运行已构建的测试程序，或通过 `scripts\test.ps1` 重新编译并执行全部本地测试。测试均在离线/本地回环环境下运行，无需真实账号或外网连接：
+测试逻辑全部用 Python 编写，位于 `tests\python\`。为了仍然验证真实的 C++ 实现，`tests\native\` 提供一层测试桥接代码，编译为 `build\test_bridge\hanime_test_bridge.dll`；Python 通过该 DLL 调用生产代码。运行 `scripts\test.ps1` 时，只有 `include\`、`src\` 或 `tests\native\` 下的文件变化才会增量重编译对应的 C++ 文件，修改或新增 Python 测试本身不会触发 C++ 编译。测试均在离线/本地回环环境下运行，无需真实账号或外网连接：
 
 ```powershell
-# 可选：先通过 scripts\test.ps1 重新编译并运行
-.\build\parser_test\test_parser.exe          # 26 tests / 330 checks
-.\build\playback-test\test_media_proxy.exe   # 299 checks
-.\build\service_tests\test_service.exe       # 202 checks
-.\build\service_tests\test_store.exe         # 263 checks
-
+.\scripts\test.ps1                            # 全部 52 项测试
+.\scripts\test.ps1 parser                     # 仅解析器测试（可换 media_proxy / service / store）
+.\scripts\test.ps1 parser -k video            # 按测试名过滤
+python tests\python\run_tests.py              # DLL 已构建时直接运行 Python 测试
 ```
