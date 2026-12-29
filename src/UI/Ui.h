@@ -56,6 +56,7 @@ enum class PaletteToken : uint8_t {
     DangerSoft,
     DangerHover,
     DangerPressed,
+    Flyout,
 };
 
 struct PaletteColor {
@@ -99,6 +100,7 @@ struct Palette {
     PaletteColor danger_soft;
     PaletteColor danger_hover;
     PaletteColor danger_pressed;
+    PaletteColor flyout;
 };
 Palette palette();
 

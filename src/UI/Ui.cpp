@@ -167,10 +167,10 @@ Palette palette() {
     const winrt::Windows::UI::Color accent_base = system_accent();
     if (dark) {
         p.bg = PaletteColor{color(0x202020), PaletteToken::Bg};
-        p.sidebar = PaletteColor{color(0x1C1C1C), PaletteToken::Sidebar};
-        p.surface = PaletteColor{color(0x292929), PaletteToken::Surface};
-        p.surface_alt = PaletteColor{color(0x333333), PaletteToken::SurfaceAlt};
-        p.card = PaletteColor{color(0x2B2B2B), PaletteToken::Card};
+        p.sidebar = PaletteColor{color(0x242424), PaletteToken::Sidebar};
+        p.surface = PaletteColor{color(0x2B2B2B), PaletteToken::Surface};
+        p.surface_alt = PaletteColor{color(0x303030), PaletteToken::SurfaceAlt};
+        p.card = PaletteColor{color(0x323232), PaletteToken::Card};
         p.border = PaletteColor{color(0xFFFFFF, 0.09), PaletteToken::Border};
         p.text = PaletteColor{color(0xFFFFFF), PaletteToken::Text};
         p.text_muted = PaletteColor{color(0xC5C5C5), PaletteToken::TextMuted};
@@ -195,15 +195,16 @@ Palette palette() {
         p.button_pressed = PaletteColor{color(0xFFFFFF, 0.12), PaletteToken::ButtonPressed};
         p.subtle_hover = PaletteColor{color(0xFFFFFF, 0.06), PaletteToken::SubtleHover};
         p.subtle_pressed = PaletteColor{color(0xFFFFFF, 0.09), PaletteToken::SubtlePressed};
-        p.card_hover = PaletteColor{color(0x353535), PaletteToken::CardHover};
-        p.card_pressed = PaletteColor{color(0x2F2F2F), PaletteToken::CardPressed};
+        p.card_hover = PaletteColor{color(0x383838), PaletteToken::CardHover};
+        p.card_pressed = PaletteColor{color(0x2E2E2E), PaletteToken::CardPressed};
         p.chip_hover = PaletteColor{color(0x383838), PaletteToken::ChipHover};
         p.chip_pressed = PaletteColor{color(0x404040), PaletteToken::ChipPressed};
+        p.flyout = PaletteColor{color(0x383838), PaletteToken::Flyout};
     } else {
         p.bg = PaletteColor{color(0xF3F3F3), PaletteToken::Bg};
-        p.sidebar = PaletteColor{color(0xEFEFEF), PaletteToken::Sidebar};
+        p.sidebar = PaletteColor{color(0xEEEEEE), PaletteToken::Sidebar};
         p.surface = PaletteColor{color(0xFFFFFF), PaletteToken::Surface};
-        p.surface_alt = PaletteColor{color(0xF0F0F0), PaletteToken::SurfaceAlt};
+        p.surface_alt = PaletteColor{color(0xF7F7F7), PaletteToken::SurfaceAlt};
         p.card = PaletteColor{color(0xFFFFFF), PaletteToken::Card};
         p.border = PaletteColor{color(0x000000, 0.08), PaletteToken::Border};
         p.text = PaletteColor{color(0x1B1B1B), PaletteToken::Text};
@@ -231,8 +232,10 @@ Palette palette() {
         p.subtle_pressed = PaletteColor{color(0x000000, 0.06), PaletteToken::SubtlePressed};
         p.card_hover = PaletteColor{color(0xF9F9F9), PaletteToken::CardHover};
         p.card_pressed = PaletteColor{color(0xF2F2F2), PaletteToken::CardPressed};
-        p.chip_hover = PaletteColor{color(0xE9E9E9), PaletteToken::ChipHover};
-        p.chip_pressed = PaletteColor{color(0xE0E0E0), PaletteToken::ChipPressed};
+        p.chip_hover = PaletteColor{color(0xFAFAFA), PaletteToken::ChipHover};
+        p.chip_pressed = PaletteColor{color(0xF2F2F2), PaletteToken::ChipPressed};
+        p.flyout = PaletteColor{color(0xFFFFFF), PaletteToken::Flyout};
+
     }
     const winrt::Windows::UI::Color on_accent =
         relative_luminance(p.accent.value) > 0.42 ? color(0x000000) : color(0xFFFFFF);

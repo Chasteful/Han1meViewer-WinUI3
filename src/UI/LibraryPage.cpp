@@ -478,67 +478,6 @@ void LibraryPage::build_header_() {
     top.Children().Append(titles);
     header.Children().Append(top);
 
-    // Segmented pill selector: the active tab is accent-soft with an accent glyph/label, inactive
-    // tabs are quiet muted text on the shared track.
-    Border track;
-    track.Background(brush(pal.surface_alt));
-    track.BorderBrush(brush(pal.border));
-    track.BorderThickness(Thickness{1, 1, 1, 1});
-    track.CornerRadius(CornerRadius{12, 12, 12, 12});
-    track.Padding(Thickness{4, 4, 4, 4});
-    track.HorizontalAlignment(HorizontalAlignment::Left);
-    StackPanel strip;
-    strip.Orientation(Orientation::Horizontal);
-    strip.Spacing(2);
-    std::weak_ptr<LibraryPage> weak = weak_from_this();
-    const LibraryTab all_tabs[] = {LibraryTab::Download, LibraryTab::WatchLater, LibraryTab::Favorites,
-                                   LibraryTab::Playlists,  LibraryTab::Online,
-                                   LibraryTab::LocalHistory};
-    for (LibraryTab t : all_tabs) {
-        const bool active = t == tab_;
-        Button tab_button;
-        tab_button.FontSize(13.5);
-        tab_button.Padding(Thickness{14, 7, 14, 7});
-        tab_button.MinHeight(34);
-        tab_button.CornerRadius(CornerRadius{8, 8, 8, 8});
-        tab_button.BorderThickness(Thickness{0, 0, 0, 0});
-        tab_button.Background(active ? brush(pal.accent_soft) : brush(0x000000, 0.0));
-        tab_button.Foreground(brush(active ? pal.accent : pal.text_muted));
-
-        StackPanel tab_content;
-        tab_content.Orientation(Orientation::Horizontal);
-        tab_content.Spacing(6);
-        tab_content.VerticalAlignment(VerticalAlignment::Center);
-        FontIcon tab_icon = icon(library_tab_glyph(t), 13.0, false);
-        tab_icon.Foreground(brush(active ? pal.accent : pal.text_muted));
-        tab_icon.VerticalAlignment(VerticalAlignment::Center);
-        tab_content.Children().Append(tab_icon);
-        TextBlock tab_label = text(library_tab_label(t), 13.5, active, !active);
-        tab_label.Foreground(brush(active ? pal.accent : pal.text_muted));
-        tab_content.Children().Append(tab_label);
-        tab_button.Content(tab_content);
-        tab_button.HorizontalAlignment(HorizontalAlignment::Left);
-        if (!active) {
-            on_click(tab_button, [weak, t]() {
-                auto self = weak.lock();
-                if (!self || !self->alive_.load() || self->tab_ == t) return;
-                host().navigate(Route::Library, library_tab_param(t));
-            });
-        }
-        strip.Children().Append(tab_button);
-    }
-    track.Child(strip);
-
-    // Scroll horizontally instead of clipping when the window is too narrow for all tabs.
-    ScrollViewer tab_scroller;
-    tab_scroller.HorizontalScrollBarVisibility(ScrollBarVisibility::Auto);
-    tab_scroller.HorizontalScrollMode(ScrollMode::Auto);
-    tab_scroller.VerticalScrollBarVisibility(ScrollBarVisibility::Disabled);
-    tab_scroller.VerticalScrollMode(ScrollMode::Disabled);
-    tab_scroller.Margin(Thickness{0, 20, 0, 0});
-    tab_scroller.HorizontalAlignment(HorizontalAlignment::Stretch);
-    tab_scroller.Content(track);
-    header.Children().Append(tab_scroller);
     frame.Children().Append(header);
     header_host_.Children().Append(frame);
 }
@@ -1475,11 +1414,6 @@ void LibraryPage::render_online_() {
         });
     });
     content.Children().Append(toolbar);
-
-    if (!list_.items.empty()) {
-        content.Children().Append(paragraph(
-            "在线观看记录保存在站点账号中；删除后无法恢复，仅影响此处的在线记录。", 12.0, true));
-    }
 
     if (list_.items.empty()) {
         Button again = button("重新加载", true, 13.0);
