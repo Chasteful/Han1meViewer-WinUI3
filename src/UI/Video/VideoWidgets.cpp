@@ -52,43 +52,22 @@ Button small_ghost(std::string label, bool active) {
 
 // Header actions mirror the rounded pill buttons on the web page. Every action carries an icon
 // and a caption so it stays recognisable even when its label changes with the account state.
-void paint_video_action(const Button& button, const FontIcon& icon_element, const TextBlock& label,
-                        VideoActionTone tone) {
+void paint_video_action(const Button& button, const FontIcon& icon_element,
+                        const TextBlock& label) {
+    (void)icon_element;
+    (void)label;
     if (!button) return;
     const Palette pal = palette();
-    PaletteColor bg = pal.surface_alt;
-    PaletteColor fg = pal.text;
-    PaletteColor border = pal.border;
-    PaletteColor hover = pal.chip_hover;
-    PaletteColor pressed = pal.chip_pressed;
-    PaletteColor hover_fg = fg;
-    PaletteColor pressed_fg = fg;
-    if (tone == VideoActionTone::Primary) {
-        bg = pal.accent;
-        fg = pal.on_accent;
-        border = pal.accent;
-        hover = pal.primary_hover;
-        pressed = pal.primary_pressed;
-        hover_fg = pal.on_accent;
-        pressed_fg = pal.on_accent;
-    } else if (tone == VideoActionTone::Tonal) {
-        bg = pal.accent_soft;
-        fg = pal.accent;
-        border = pal.accent;
-        hover = pal.accent;
-        pressed = pal.primary_pressed;
-        hover_fg = pal.on_accent;
-        pressed_fg = pal.on_accent;
-    } else if (tone == VideoActionTone::Danger) {
-        fg = pal.danger;
-        border = pal.danger;
-        hover_fg = pal.danger;
-        pressed_fg = pal.danger;
-    }
+    const PaletteColor bg = pal.surface_alt;
+    const PaletteColor fg = pal.text;
+    const PaletteColor border = pal.border;
+    const PaletteColor hover = pal.chip_hover;
+    const PaletteColor pressed = pal.chip_pressed;
+    const PaletteColor hover_fg = fg;
+    const PaletteColor pressed_fg = fg;
     // Leave the icon and label without a local Foreground so they inherit the ContentPresenter's
     // foreground. The default Button template swaps that brush in the PointerOver/Pressed visual
-    // states; setting it directly here would keep the normal-state colour and make Tonal hover
-    // accent text sit on an accent background.
+    // states; setting it directly here would keep the normal-state colour.
     button.Background(brush(bg));
     button.Foreground(brush(fg));
     button.BorderBrush(brush(border));
@@ -105,8 +84,8 @@ void paint_video_action(const Button& button, const FontIcon& icon_element, cons
     res.Insert(box_value(L"ButtonBorderBrushDisabled"), brush(border));
 }
 
-Button make_video_action_button(std::wstring glyph, std::string caption, VideoActionTone tone,
-                                FontIcon& out_icon, TextBlock& out_label) {
+Button make_video_action_button(std::wstring glyph, std::string caption, FontIcon& out_icon,
+                                TextBlock& out_label) {
     StackPanel content;
     content.Orientation(Orientation::Horizontal);
     content.Spacing(5.0);
@@ -136,7 +115,7 @@ Button make_video_action_button(std::wstring glyph, std::string caption, VideoAc
     b.VerticalContentAlignment(VerticalAlignment::Center);
     b.HorizontalAlignment(HorizontalAlignment::Left);
     b.VerticalAlignment(VerticalAlignment::Center);
-    paint_video_action(b, out_icon, out_label, tone);
+    paint_video_action(b, out_icon, out_label);
     return b;
 }
 

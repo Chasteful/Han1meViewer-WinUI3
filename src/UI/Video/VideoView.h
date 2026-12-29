@@ -57,6 +57,7 @@ private:
     void build_player_ui_();
     void ensure_timer_();
     void apply_layout_(double width);
+    void apply_title_layout_(bool narrow);
     void layout_related_(double main_width);
     void load_detail_();
     void on_detail_loaded_(HanimeVideo v, Settings st);
@@ -137,6 +138,8 @@ private:
     UIElement build_download_picker_();
     UIElement build_body_();
     UIElement build_side_();
+    UIElement build_narrow_playlist_();
+    void toggle_narrow_playlist_();
     UIElement build_info_();
     UIElement build_tags_();
     Grid build_related_();
@@ -320,7 +323,6 @@ private:
     StackPanel player_section_{nullptr};
 
     Button subscribe_button_{nullptr};
-    FontIcon subscribe_icon_{nullptr};
     TextBlock subscribe_label_{nullptr};
     bool subscribe_busy_ = false;
     Button favorite_button_{nullptr};
@@ -361,6 +363,19 @@ private:
     bool intro_expanded_ = false;
     Grid tags_grid_{nullptr};
     std::vector<std::pair<Button, double>> tag_chips_;
+
+    // Title/author header. On the wide layout the avatar, uploader names, subscribe button and
+    // the remaining actions share one row; in the narrow layout the subscribe button stays on
+    // the right edge of the first row and the remaining actions drop to a second row.
+    Grid author_row_{nullptr};
+    StackPanel author_names_{nullptr};
+    FrameworkElement author_actions_{nullptr};
+
+    // Collapsible series list shown below the tags while the docked rail is hidden.
+    Border narrow_playlist_panel_{nullptr};
+    StackPanel narrow_playlist_body_{nullptr};
+    FontIcon narrow_playlist_chevron_{nullptr};
+    bool narrow_playlist_expanded_ = true;
 
     // Main-column tabs: comments (default) and related recommendations.
     Button comments_tab_button_{nullptr};

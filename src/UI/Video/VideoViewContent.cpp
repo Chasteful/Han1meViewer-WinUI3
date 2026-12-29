@@ -95,24 +95,6 @@ UIElement VideoView::build_actions_() {
     actions.HorizontalAlignment(HorizontalAlignment::Right);
     actions.VerticalAlignment(VerticalAlignment::Center);
 
-    subscribe_button_ = nullptr;
-    subscribe_icon_ = nullptr;
-    subscribe_label_ = nullptr;
-    const bool can_subscribe = video_.artist && video_.artist->subscribe_user_id &&
-                               !video_.artist->subscribe_user_id->empty() &&
-                               video_.artist->subscribe_artist_id &&
-                               !video_.artist->subscribe_artist_id->empty();
-    if (can_subscribe) {
-        subscribe_button_ = make_video_action_button(L"\uE716", "订阅", VideoActionTone::Primary,
-                                                     subscribe_icon_, subscribe_label_);
-        on_click(subscribe_button_, [weak]() {
-            if (auto self = weak.lock()) {
-                if (self->alive_.load()) self->toggle_subscribe_();
-            }
-        });
-        actions.Children().Append(subscribe_button_);
-    }
-
     favorite_button_ = make_rating_half(true, favorite_icon_, favorite_label_);
     winrt::Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(favorite_button_, hs("点赞"));
     on_click(favorite_button_, [weak]() {
@@ -139,8 +121,7 @@ UIElement VideoView::build_actions_() {
     rating.Children().Append(dislike_button_);
     actions.Children().Append(rating);
 
-    watch_button_ = make_video_action_button(L"\uE823", "稍后观看", VideoActionTone::Neutral,
-                                             watch_icon_, watch_label_);
+    watch_button_ = make_video_action_button(L"\uE823", "稍后观看", watch_icon_, watch_label_);
     on_click(watch_button_, [weak]() {
         if (auto self = weak.lock()) {
             if (self->alive_.load()) self->toggle_watch_later_();
@@ -148,8 +129,8 @@ UIElement VideoView::build_actions_() {
     });
     actions.Children().Append(watch_button_);
 
-    playlist_button_ = make_video_action_button(L"\uE8FD", "加入播放列表", VideoActionTone::Neutral,
-                                                playlist_icon_, playlist_label_);
+    playlist_button_ = make_video_action_button(L"\uE8FD", "加入播放列表", playlist_icon_,
+                                                playlist_label_);
     on_click(playlist_button_, [weak]() {
         if (auto self = weak.lock()) {
             if (self->alive_.load()) self->toggle_playlist_picker_();
@@ -157,8 +138,7 @@ UIElement VideoView::build_actions_() {
     });
     actions.Children().Append(playlist_button_);
 
-    download_button_ = make_video_action_button(L"\uE896", "下载", VideoActionTone::Neutral,
-                                                download_icon_, download_label_);
+    download_button_ = make_video_action_button(L"\uE896", "下载", download_icon_, download_label_);
     on_click(download_button_, [weak]() {
         if (auto self = weak.lock()) {
             if (self->alive_.load()) self->toggle_download_picker_();
@@ -186,8 +166,16 @@ UIElement VideoView::build_title_() {
     title.IsTextSelectionEnabled(true);
     outer.Children().Append(title);
 
-    // Author line: avatar / name open the uploader's homepage, the genre below opens its search,
-    // and the account actions sit at the trailing edge of the same row (as on the web page).
+    author_row_ = nullptr;
+    author_names_ = nullptr;
+    author_actions_ = nullptr;
+    subscribe_button_ = nullptr;
+    subscribe_label_ = nullptr;
+
+    // Author line: avatar / name open the uploader's homepage, the genre below opens its search.
+    // The uploader name comes first, followed by the subscribe pill; the remaining account
+    // actions trail the row (and drop to a second row when narrow, where the subscribe pill
+    // stays pinned to the right edge).
     if (video_.artist && !video_.artist->name.empty()) {
         const Artist& artist = *video_.artist;
         const std::string uid = artist.user_id.value_or("");
@@ -195,9 +183,13 @@ UIElement VideoView::build_title_() {
 
         Grid author_row;
         author_row.ColumnSpacing(10);
+        author_row.RowSpacing(10);
+        author_row.ColumnDefinitions().Append(col_def(GridLength{0, GridUnitType::Auto}));
         author_row.ColumnDefinitions().Append(col_def(GridLength{0, GridUnitType::Auto}));
         author_row.ColumnDefinitions().Append(col_def(GridLength{1, GridUnitType::Star}));
         author_row.ColumnDefinitions().Append(col_def(GridLength{0, GridUnitType::Auto}));
+        author_row.RowDefinitions().Append(row_def(GridLength{0, GridUnitType::Auto}));
+        author_row.RowDefinitions().Append(row_def(GridLength{0, GridUnitType::Auto}));
 
         UIElement av = avatar_for(artist.avatar_url.value_or(""), artist.name, 38.0);
         if (!uid.empty()) {
@@ -210,9 +202,59 @@ UIElement VideoView::build_title_() {
         }
         author_row.Children().Append(av);
 
+        const bool can_subscribe = artist.subscribe_user_id && !artist.subscribe_user_id->empty() &&
+                                   artist.subscribe_artist_id &&
+                                   !artist.subscribe_artist_id->empty();
+        if (can_subscribe) {
+            Button subscribe{};
+            subscribe.Background(brush(0xF1F1F1));
+            subscribe.Foreground(brush(0x333333));
+            subscribe.BorderThickness(Thickness{0, 0, 0, 0});
+            subscribe.CornerRadius(CornerRadius{18, 18, 18, 18});
+            subscribe.Padding(Thickness{16, 0, 16, 0});
+            subscribe.MinWidth(0);
+            subscribe.MinHeight(36);
+            subscribe.HorizontalContentAlignment(HorizontalAlignment::Center);
+            subscribe.VerticalContentAlignment(VerticalAlignment::Center);
+            subscribe.HorizontalAlignment(HorizontalAlignment::Left);
+            subscribe.VerticalAlignment(VerticalAlignment::Center);
+            auto res = subscribe.Resources();
+            res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(0xE4E4E4));
+            res.Insert(box_value(L"ButtonBackgroundPressed"), brush(0xD8D8D8));
+            res.Insert(box_value(L"ButtonBackgroundDisabled"), brush(0xF1F1F1));
+            res.Insert(box_value(L"ButtonForegroundPointerOver"), brush(0x333333));
+            res.Insert(box_value(L"ButtonForegroundPressed"), brush(0x333333));
+            res.Insert(box_value(L"ButtonForegroundDisabled"), brush(0x999999));
+            res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(0xF1F1F1));
+            res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(0xF1F1F1));
+            res.Insert(box_value(L"ButtonBorderBrushDisabled"), brush(0xF1F1F1));
+            TextBlock label{};
+            label.Text(hs("订阅"));
+            label.FontSize(13.0);
+            label.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
+            label.TextWrapping(TextWrapping::NoWrap);
+            label.Foreground(brush(0x333333));
+            label.VerticalAlignment(VerticalAlignment::Center);
+            subscribe.Content(label);
+            on_click(subscribe, [weak]() {
+                if (auto self = weak.lock()) {
+                    if (self->alive_.load()) self->toggle_subscribe_();
+                }
+            });
+            Grid::SetColumn(subscribe, 2);
+            author_row.Children().Append(subscribe);
+            subscribe_button_ = subscribe;
+            subscribe_label_ = label;
+        }
+
         StackPanel names;
         names.Spacing(3);
         Button name_link = text_link_button(artist.name, 14.5, true, false);
+        name_link.HorizontalAlignment(HorizontalAlignment::Stretch);
+        if (TextBlock name_text = name_link.Content().try_as<TextBlock>()) {
+            name_text.TextWrapping(TextWrapping::NoWrap);
+            name_text.TextTrimming(TextTrimming::CharacterEllipsis);
+        }
         on_click(name_link, [weak, uid, name = artist.name, genre]() {
             if (auto self = weak.lock()) {
                 if (!self->alive_.load()) return;
@@ -232,15 +274,50 @@ UIElement VideoView::build_title_() {
         }
         Grid::SetColumn(names, 1);
         author_row.Children().Append(names);
+        author_names_ = names;
         FrameworkElement actions = build_actions_().as<FrameworkElement>();
-        Grid::SetColumn(actions, 2);
+        Grid::SetColumn(actions, 3);
         author_row.Children().Append(actions);
+        author_actions_ = actions;
+        author_row_ = author_row;
         outer.Children().Append(author_row);
     } else {
         // No uploader: keep the actions available rather than hiding them with the author line.
         outer.Children().Append(build_actions_());
     }
     return outer;
+}
+
+void VideoView::apply_title_layout_(bool narrow) {
+    if (!author_row_ || !author_actions_) return;
+    try {
+        auto columns = author_row_.ColumnDefinitions();
+        if (columns.Size() >= 4) {
+            // Wide: the names size to their content so the subscribe pill sits directly beside
+            // them; the star column (subscribe) absorbs the remaining space. Narrow: the names
+            // take the star column and the subscribe pill (Auto) is pushed to the right edge.
+            columns.GetAt(1).Width(GridLength{narrow ? 1.0 : 0.0,
+                                              narrow ? GridUnitType::Star : GridUnitType::Auto});
+            columns.GetAt(2).Width(GridLength{narrow ? 0.0 : 1.0,
+                                              narrow ? GridUnitType::Auto : GridUnitType::Star});
+        }
+        if (subscribe_button_) {
+            subscribe_button_.HorizontalAlignment(narrow ? HorizontalAlignment::Right
+                                                         : HorizontalAlignment::Left);
+        }
+        if (narrow) {
+            Grid::SetRow(author_actions_, 1);
+            Grid::SetColumn(author_actions_, 0);
+            Grid::SetColumnSpan(author_actions_, 4);
+            author_actions_.HorizontalAlignment(HorizontalAlignment::Left);
+        } else {
+            Grid::SetRow(author_actions_, 0);
+            Grid::SetColumn(author_actions_, 3);
+            Grid::SetColumnSpan(author_actions_, 1);
+            author_actions_.HorizontalAlignment(HorizontalAlignment::Right);
+        }
+    } catch (...) {
+    }
 }
 
 UIElement VideoView::build_playlist_picker_() {
@@ -605,6 +682,186 @@ UIElement VideoView::build_side_() {
     return side_col_;
 }
 
+UIElement VideoView::build_narrow_playlist_() {
+    narrow_playlist_panel_ = nullptr;
+    narrow_playlist_body_ = nullptr;
+    narrow_playlist_chevron_ = nullptr;
+    narrow_playlist_expanded_ = true;
+    if (!video_.playlist) return nullptr;
+    const Playlist& playlist = *video_.playlist;
+    bool any_episode = false;
+    for (const auto& item : playlist.video) {
+        if (!item.video_code.empty()) {
+            any_episode = true;
+            break;
+        }
+    }
+    if (!any_episode) return nullptr;
+
+    auto weak = weak_from_this();
+    auto const pal = palette();
+    const std::string list_name =
+        (playlist.playlist_name && !playlist.playlist_name->empty()) ? *playlist.playlist_name
+                                                                     : std::string("播放列表");
+    std::string artist_name;
+    std::optional<std::string> artist_id;
+    if (video_.artist) {
+        artist_name = video_.artist->name;
+        if (video_.artist->user_id && !video_.artist->user_id->empty()) {
+            artist_id = video_.artist->user_id;
+        }
+    }
+    if (artist_name.empty()) artist_name = "未知作者";
+
+    std::string title_label = playlist.title_label.value_or("");
+    if (title_label == "社團") title_label = "社团";
+
+    Border frame;
+    frame.Background(brush(pal.card));
+    frame.BorderBrush(brush(pal.border));
+    frame.BorderThickness(Thickness{1, 1, 1, 1});
+    frame.CornerRadius(CornerRadius{12, 12, 12, 12});
+    frame.Padding(Thickness{14, 12, 14, 12});
+    frame.HorizontalAlignment(HorizontalAlignment::Stretch);
+
+    StackPanel body;
+    body.Spacing(10.0);
+
+    Grid header;
+    header.ColumnSpacing(10.0);
+    header.ColumnDefinitions().Append(col_def(GridLength{1, GridUnitType::Star}));
+    header.ColumnDefinitions().Append(col_def(GridLength{0, GridUnitType::Auto}));
+
+    StackPanel heading;
+    heading.Spacing(4.0);
+
+    Grid title_row;
+    title_row.ColumnSpacing(4.0);
+    title_row.ColumnDefinitions().Append(col_def(GridLength{0, GridUnitType::Auto}));
+    title_row.ColumnDefinitions().Append(col_def(GridLength{1, GridUnitType::Star}));
+    if (!title_label.empty()) {
+        TextBlock label = text(title_label, 12.0, false, false);
+        label.Foreground(brush(0xAAAAAA));
+        label.VerticalAlignment(VerticalAlignment::Top);
+        label.Margin(Thickness{0, 2, 0, 0});
+        title_row.Children().Append(label);
+    }
+    if (playlist.list_code && !playlist.list_code->empty()) {
+        Button title_link = text_link_button(list_name, 15.0, true, false);
+        on_click(title_link, [weak, code = *playlist.list_code, name = list_name]() {
+            if (auto self = weak.lock()) {
+                if (self->alive_.load()) host().open_playlist(code, name);
+            }
+        });
+        title_link.HorizontalAlignment(HorizontalAlignment::Stretch);
+        if (TextBlock title_text = title_link.Content().try_as<TextBlock>()) {
+            title_text.MaxLines(2);
+            title_text.TextTrimming(TextTrimming::CharacterEllipsis);
+        }
+        Grid::SetColumn(title_link, 1);
+        title_row.Children().Append(title_link);
+    } else {
+        TextBlock list_label = wrapped(list_name, 15.0, true, false);
+        list_label.MaxLines(2);
+        list_label.TextTrimming(TextTrimming::CharacterEllipsis);
+        Grid::SetColumn(list_label, 1);
+        title_row.Children().Append(list_label);
+    }
+    heading.Children().Append(title_row);
+
+    StackPanel byline;
+    byline.Orientation(Orientation::Horizontal);
+    byline.Spacing(0);
+    if (artist_id) {
+        Button artist_link = text_link_button(artist_name, 13.0, false, true, true);
+        on_click(artist_link, [weak, id = *artist_id]() {
+            if (auto self = weak.lock()) {
+                if (self->alive_.load()) host().open_user(id);
+            }
+        });
+        byline.Children().Append(artist_link);
+    } else {
+        TextBlock artist_label = text(artist_name, 13.0, false, false);
+        artist_label.VerticalAlignment(VerticalAlignment::Center);
+        byline.Children().Append(artist_label);
+    }
+    TextBlock count_label =
+        meta_text(" · " + std::to_string(playlist.video.size()) + " 部影片", 12.5);
+    count_label.VerticalAlignment(VerticalAlignment::Center);
+    byline.Children().Append(count_label);
+    heading.Children().Append(byline);
+    Grid::SetColumn(heading, 0);
+    header.Children().Append(heading);
+
+    Button toggle = ghost_button("", 12.5);
+    toggle.Padding(Thickness{8, 6, 8, 6});
+    toggle.MinWidth(0);
+    toggle.MinHeight(0);
+    toggle.HorizontalAlignment(HorizontalAlignment::Right);
+    toggle.VerticalAlignment(VerticalAlignment::Top);
+    FontIcon chevron = icon(L"\uE70E", 12.0, true);
+    toggle.Content(chevron);
+    on_click(toggle, [weak]() {
+        if (auto self = weak.lock()) {
+            if (self->alive_.load()) self->toggle_narrow_playlist_();
+        }
+    });
+    Grid::SetColumn(toggle, 1);
+    header.Children().Append(toggle);
+    body.Children().Append(header);
+
+    StackPanel episodes;
+    episodes.Spacing(7.0);
+    for (const auto& item : playlist.video) {
+        if (item.video_code.empty()) continue;
+        HanimeInfo entry = item;
+        entry.is_playing = entry.video_code == code_;
+        Button row = build_video_list_card(entry, kSideRowCoverWidth);
+        on_click(row, [weak, target = item.video_code]() {
+            if (auto self = weak.lock()) {
+                if (!self->alive_.load()) return;
+                if (target != self->code_) host().open_video(target);
+            }
+        });
+        episodes.Children().Append(row);
+    }
+    narrow_playlist_body_ = episodes;
+    body.Children().Append(episodes);
+
+    Button more = ghost_button("更多 " + artist_name + " 的视频", 13.0);
+    more.HorizontalAlignment(HorizontalAlignment::Stretch);
+    more.HorizontalContentAlignment(HorizontalAlignment::Center);
+    on_click(more, [weak, list_code = playlist.list_code, id = artist_id, name = list_name]() {
+        if (auto self = weak.lock()) {
+            if (!self->alive_.load()) return;
+            if (list_code && !list_code->empty()) {
+                host().open_playlist(*list_code, name);
+            } else if (id && !id->empty()) {
+                host().open_user(*id);
+            }
+        }
+    });
+    body.Children().Append(more);
+
+    frame.Child(body);
+    narrow_playlist_panel_ = frame;
+    narrow_playlist_chevron_ = chevron;
+    return frame;
+}
+
+void VideoView::toggle_narrow_playlist_() {
+    if (!narrow_playlist_body_) return;
+    narrow_playlist_expanded_ = !narrow_playlist_expanded_;
+    try {
+        narrow_playlist_body_.Visibility(narrow_playlist_expanded_ ? Visibility::Visible
+                                                                   : Visibility::Collapsed);
+        if (narrow_playlist_chevron_) {
+            narrow_playlist_chevron_.Glyph(narrow_playlist_expanded_ ? L"\uE70E" : L"\uE70D");
+        }
+    } catch (...) {
+    }
+}
+
 UIElement VideoView::build_info_() {
     auto weak = weak_from_this();
     StackPanel inner;
@@ -881,6 +1138,14 @@ UIElement VideoView::build_body_() {
         }
     }
     if (has_tags) main.Children().Append(build_tags_());
+    // Narrow layout replaces the right-hand series rail with a collapsible list below the tags.
+    if (UIElement narrow = build_narrow_playlist_()) {
+        narrow_playlist_panel_ = narrow.try_as<Border>();
+        if (narrow_playlist_panel_) {
+            narrow_playlist_panel_.Visibility(Visibility::Collapsed);
+            main.Children().Append(narrow_playlist_panel_);
+        }
+    }
 
     // Main-column tabs: comments (default) and related recommendations.
     related_tab_active_ = false;
@@ -928,8 +1193,14 @@ void VideoView::render_content_() {
     tags_grid_ = nullptr;
     tag_chips_.clear();
     subscribe_button_ = nullptr;
-    subscribe_icon_ = nullptr;
     subscribe_label_ = nullptr;
+    author_row_ = nullptr;
+    author_names_ = nullptr;
+    author_actions_ = nullptr;
+    narrow_playlist_panel_ = nullptr;
+    narrow_playlist_body_ = nullptr;
+    narrow_playlist_chevron_ = nullptr;
+    narrow_playlist_expanded_ = true;
     favorite_button_ = nullptr;
     favorite_icon_ = nullptr;
     favorite_label_ = nullptr;

@@ -689,7 +689,8 @@ void VideoView::apply_layout_(double width) {
     } catch (...) {
     }
 
-    const bool show_side = has_side_panel_ && page_width >= kVideoSeriesMinPageWidth;
+    const bool narrow = page_width < kVideoNarrowMinPageWidth;
+    const bool show_side = has_side_panel_ && !narrow;
     try {
         if (page_side_col_) {
             page_side_col_.Width(GridLength{show_side ? kVideoSideWidth : 0.0, GridUnitType::Pixel});
@@ -697,6 +698,11 @@ void VideoView::apply_layout_(double width) {
         if (page_layout_) page_layout_.ColumnSpacing(show_side ? kVideoRailGap : 0.0);
         if (side_col_) side_col_.Visibility(show_side ? Visibility::Visible : Visibility::Collapsed);
         if (page_side_host_) page_side_host_.Visibility(show_side ? Visibility::Visible : Visibility::Collapsed);
+        if (narrow_playlist_panel_) {
+            narrow_playlist_panel_.Visibility(narrow && has_side_panel_ ? Visibility::Visible
+                                                                        : Visibility::Collapsed);
+        }
+        apply_title_layout_(narrow);
     } catch (...) {
     }
     const double main_width = std::max(

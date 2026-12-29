@@ -33,12 +33,9 @@ Button small_ghost(std::string label, bool active = false);
 
 // Header actions mirror the rounded pill buttons on the web page. Every action carries an icon
 // and a caption so it stays recognisable even when its label changes with the account state.
-enum class VideoActionTone { Neutral, Primary, Tonal, Danger };
-
-void paint_video_action(const Button& button, const FontIcon& icon_element, const TextBlock& label,
-                        VideoActionTone tone);
-Button make_video_action_button(std::wstring glyph, std::string caption, VideoActionTone tone,
-                                FontIcon& out_icon, TextBlock& out_label);
+void paint_video_action(const Button& button, const FontIcon& icon_element, const TextBlock& label);
+Button make_video_action_button(std::wstring glyph, std::string caption, FontIcon& out_icon,
+                                TextBlock& out_label);
 
 // Material Design thumb vectors for the like/dislike halves of the rating pill.
 Geometry thumb_geometry(bool thumbs_up, bool filled);

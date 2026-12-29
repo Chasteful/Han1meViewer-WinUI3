@@ -69,9 +69,6 @@ void VideoView::update_action_ui_() {
             if (subscribe_label_) {
                 subscribe_label_.Text(hs(subscribe_busy_ ? "处理中…" : (subscribed ? "已订阅" : "订阅")));
             }
-            if (subscribe_icon_) subscribe_icon_.Glyph(subscribed ? L"\uE73E" : L"\uE716");
-            paint_video_action(subscribe_button_, subscribe_icon_, subscribe_label_,
-                               subscribed ? VideoActionTone::Tonal : VideoActionTone::Primary);
             subscribe_button_.IsEnabled(!subscribe_busy_);
         }
         if (favorite_button_) {
@@ -102,19 +99,19 @@ void VideoView::update_action_ui_() {
                 watch_label_.Text(hs(watch_busy_ ? "处理中…" : (video_.my_list.is_watch_later ? "已稍后观看" : "稍后观看")));
             }
             if (watch_icon_) watch_icon_.Glyph(L"\uE823");
-            paint_video_action(watch_button_, watch_icon_, watch_label_, VideoActionTone::Neutral);
+            paint_video_action(watch_button_, watch_icon_, watch_label_);
             watch_button_.IsEnabled(!watch_busy_);
         }
         if (playlist_button_) {
             if (playlist_label_) playlist_label_.Text(hs(playlist_busy_ ? "处理中…" : "加入播放列表"));
             if (playlist_icon_) playlist_icon_.Glyph(L"\uE8FD");
-            paint_video_action(playlist_button_, playlist_icon_, playlist_label_, VideoActionTone::Neutral);
+            paint_video_action(playlist_button_, playlist_icon_, playlist_label_);
             playlist_button_.IsEnabled(!playlist_busy_);
         }
         if (download_button_) {
             if (download_label_) download_label_.Text(hs("下载"));
             if (download_icon_) download_icon_.Glyph(L"\uE896");
-            paint_video_action(download_button_, download_icon_, download_label_, VideoActionTone::Neutral);
+            paint_video_action(download_button_, download_icon_, download_label_);
         }
     } catch (...) {
     }
