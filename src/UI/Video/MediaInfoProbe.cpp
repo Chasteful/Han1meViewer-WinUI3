@@ -607,7 +607,8 @@ FetchResult fetch_url(const std::string& url, int64_t offset, int64_t length,
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, timeout_ms);
     curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 512L);
     curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 10L);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, hanime::kDefaultUserAgent);
+    const std::string user_agent = hanime::user_agent_string();
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, user_agent.c_str());
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, &fetch_write_cb);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &write_ctx);

@@ -1300,7 +1300,8 @@ void MediaProxy::Impl::handle_connection(SOCKET client) {
     curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(curl, CURLOPT_NOPROXY, noproxy.c_str());
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, kDefaultUserAgent);
+    const std::string user_agent = user_agent_string();
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, user_agent.c_str());
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, curl_headers);
     curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, &Impl::header_cb);
     curl_easy_setopt(curl, CURLOPT_HEADERDATA, &ctx);

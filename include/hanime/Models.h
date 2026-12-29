@@ -13,6 +13,13 @@ inline constexpr const char* kDefaultUserAgent =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0";
 
+// Process-wide User-Agent shared by the curl clients (business HTTP client, media proxy,
+// media probe and downloader). It starts as kDefaultUserAgent and is updated to the WebView2
+// runtime's User-Agent once a Cloudflare challenge is solved, so that cf_clearance is sent
+// with the same UA that obtained it.
+std::string user_agent_string();
+void set_process_user_agent(std::string user_agent);
+
 struct HanimeInfo {
     std::string title;
     std::string cover_url;

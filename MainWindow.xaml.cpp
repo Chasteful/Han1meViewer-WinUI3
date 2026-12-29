@@ -9,6 +9,7 @@
 
 #include "AppContext.h"
 #include "AuthDialogs.h"
+#include "CloudflareBypass.h"
 #include "NotificationCenter.h"
 #include "Ui.h"
 #include "Views.h"
@@ -160,6 +161,33 @@ public:
         }
     }
 
+    // Creates the resident hidden WebView2 host and wires it as the business HTTP client's
+    // Cloudflare solver. WebView2 is created lazily on the first challenge; only the Win32 host
+    // window exists up front.
+    void start_cloudflare_bypass() {
+        void* hwnd = nullptr;
+        try {
+            hwnd = reinterpret_cast<void*>(
+                winrt::Microsoft::UI::GetWindowFromWindowId(owner_->AppWindow().Id()));
+        } catch (...) {
+        }
+        std::weak_ptr<ShellHost> weak = weak_from_this();
+        try {
+            cloudflare_ = std::make_shared<ui::CloudflareBypass>(
+                services_.data_dir(), hwnd, [weak](const std::wstring& message) {
+                    if (auto host = weak.lock(); host && host->alive() && !host->closed_) {
+                        host->show_toast(message);
+                    }
+                });
+            services_.set_cloudflare_solver(
+                [solver = cloudflare_](const std::string& url, const std::string& method) {
+                    return solver ? solver->solve(url, method) : CloudflareSolution{};
+                });
+        } catch (...) {
+            cloudflare_.reset();
+        }
+    }
+
     void apply_window_icon() {
         // icon.ico is generated from the site favicon by scripts\make_icons.py and copied next
         // to the executable after build.  The same file is embedded via app.rc for Explorer.
@@ -306,6 +334,12 @@ public:
     void shutdown() {
         alive_ = false;
         closed_ = true;
+        if (cloudflare_) {
+            try {
+                cloudflare_->shutdown();
+            } catch (...) {
+            }
+        }
         try {
             media_.stop();
         } catch (...) {
@@ -1096,6 +1130,7 @@ private:
     MainWindow* owner_ = nullptr;
     AppServices services_;
     MediaProxy media_;
+    std::shared_ptr<ui::CloudflareBypass> cloudflare_;
     ui::NotificationCenter notification_center_{services_};
     Settings settings_{};
     std::string theme_pref_ = "system";
@@ -1157,6 +1192,7 @@ MainWindow::MainWindow() {
         g_hosts[this] = host;
     }
     ui::set_host(host.get());
+    host->start_cloudflare_bypass();
     std::weak_ptr<ShellHost> weak = host;
     host->start_home_prefetch(weak);
     host->start_media();

@@ -875,6 +875,18 @@ SessionInfo AppServices::logout() {
     return d.session;
 }
 
+void AppServices::set_cloudflare_solver(CloudflareSolver solver) {
+    if (!impl_ || !impl_->http) return;
+    if (!solver) {
+        impl_->http->set_cloudflare_handler(nullptr);
+        return;
+    }
+    impl_->http->set_cloudflare_handler(
+        [solver = std::move(solver)](const std::string& url, const std::string& method) {
+            return solver(url, method);
+        });
+}
+
 HomePage AppServices::get_home() {
     Impl& d = *impl_;
     // Fetch outside the service mutex: the homepage request runs concurrently with window

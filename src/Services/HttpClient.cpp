@@ -462,6 +462,7 @@ struct HttpClient::Impl {
     CookieJar jar;
     CURL* easy = nullptr;
     std::string user_agent = kDefaultUserAgent;
+    CloudflareHandler cloudflare_handler;
     mutable std::mutex mutex;
 
     ~Impl() {
@@ -486,6 +487,7 @@ void ensure_curl_global() {
 HttpClient::HttpClient(std::string cookieFile) : impl_(std::make_unique<Impl>()) {
     ensure_curl_global();
     impl_->easy = curl_easy_init();
+    impl_->user_agent = user_agent_string();
     impl_->cookie_file = std::move(cookieFile);
     if (!impl_->cookie_file.empty()) {
         if (const auto data = svc::read_text_file(impl_->cookie_file)) {
@@ -533,6 +535,11 @@ void HttpClient::clear_cookies() {
     impl_->persist_locked();
 }
 
+void HttpClient::set_cloudflare_handler(CloudflareHandler handler) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    impl_->cloudflare_handler = std::move(handler);
+}
+
 std::optional<std::string> HttpResponse::header(std::string_view name) const {
     const std::string wanted = svc::lower_ascii(name);
     for (const auto& [key, value] : headers) {
@@ -547,7 +554,6 @@ HttpResponse HttpClient::send(const HttpRequest& request) {
 
     std::lock_guard<std::mutex> lock(impl_->mutex);
 
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(1, request.timeout_ms));
     const int max_redirects = std::max(0, request.max_redirects);
 
     // Form encoding: application/x-www-form-urlencoded (spaces as '+').
@@ -595,11 +601,17 @@ HttpResponse HttpClient::send(const HttpRequest& request) {
         // Decompression is driven by CURLOPT_ACCEPT_ENCODING; no explicit header needed.
     }
 
-    std::string url = request.url;
-    std::string final_method = method;
-    std::string final_body = body;
+    // At most one Cloudflare retry: the first attempt may be answered with a challenge, the
+    // handler solves it and refreshes cookies/User-Agent, then the original request is replayed.
+    const int max_attempts = impl_->cloudflare_handler ? 2 : 1;
+    for (int attempt = 0; attempt < max_attempts; ++attempt) {
+        const auto deadline =
+            std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(1, request.timeout_ms));
+        std::string url = request.url;
+        std::string final_method = method;
+        std::string final_body = body;
 
-    for (int hop = 0; hop <= max_redirects + 1; ++hop) {
+        for (int hop = 0; hop <= max_redirects + 1; ++hop) {
         if (final_method == "GET" || final_method == "HEAD") {
             final_body.clear();
         }
@@ -684,7 +696,34 @@ HttpResponse HttpClient::send(const HttpRequest& request) {
 
         const bool is_redirect = request.follow_redirects &&
                                  (status == 301 || status == 302 || status == 303 || status == 307 || status == 308);
-        if (!is_redirect) return response;
+        if (!is_redirect) {
+            if (response.cf_challenge && attempt + 1 < max_attempts && impl_->cloudflare_handler) {
+                CloudflareSolution solution;
+                bool solved = false;
+                try {
+                    solution = impl_->cloudflare_handler(response.final_url, method);
+                    solved = !solution.cookies.empty();
+                } catch (...) {
+                    solved = false;
+                }
+                if (solved) {
+                    const std::int64_t now = svc::now_seconds();
+                    const std::string site_host = svc::url_host(response.final_url);
+                    bool has_clearance = false;
+                    for (const auto& cookie : solution.cookies) {
+                        impl_->jar.import_cookie_input(cookie, site_host, now);
+                        if (cookie.name == "cf_clearance" && !cookie.value.empty()) has_clearance = true;
+                    }
+                    impl_->persist_locked();
+                    if (!solution.user_agent.empty()) {
+                        impl_->user_agent = solution.user_agent;
+                        set_process_user_agent(solution.user_agent);
+                    }
+                    if (has_clearance) break;  // leave the hop loop and replay the original request
+                }
+            }
+            return response;
+        }
 
         const auto location = response.header("location");
         if (!location || svc::trim_ascii(*location).empty()) return response;
@@ -696,7 +735,8 @@ HttpResponse HttpClient::send(const HttpRequest& request) {
         }
         // Remove per-hop body-only content-type when switching to GET is handled by has_body above:
         // the header list is static; harmless for GET requests.
-        url = next_url;
+            url = next_url;
+        }
     }
 
     throw AppError::network("站点重定向异常，请稍后重试。");

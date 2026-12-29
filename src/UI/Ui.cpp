@@ -339,8 +339,8 @@ void style_filter_button(Button const& b, bool active, bool compact) {
     b.MinWidth(0);
     b.MinHeight(0);
     b.CornerRadius(CornerRadius{18, 18, 18, 18});
-    b.Background(brush(active ? 0x3A3A3A : 0x1F1F1F));
-    b.Foreground(brush(active ? 0xFFFFFF : 0xCFCFCF));
+    b.Background(brush(active ? 0x3A3A3A : 0xFFFFFF, 0.1));
+    b.Foreground(brush(active ? 0xFFFFFF : 0xCFCFCF, 0.1));
     b.BorderThickness(Thickness{0, 0, 0, 0});
     auto res = b.Resources();
     res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(active ? 0x454545 : 0x2C2C2C));

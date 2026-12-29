@@ -4,6 +4,7 @@
 // Failures throw hanime::AppError (stable code + user-facing Chinese message).
 #include "hanime/Models.h"
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -20,6 +21,12 @@ struct CookieInput {
     bool secure = true;
     bool http_only = false;
     std::int64_t expires = 0;  // Unix seconds; 0 = session cookie
+};
+
+// Result of solving a Cloudflare challenge in the hidden WebView2 host.
+struct CloudflareSolution {
+    std::vector<CookieInput> cookies;  // fresh cf_clearance plus the remaining site cookies
+    std::string user_agent;            // WebView2 runtime User-Agent that owns these cookies
 };
 
 class AppServices {
@@ -47,6 +54,13 @@ public:
     // Thread-safe; never logs cookie values.
     std::string cookie_header_for_url(const std::string& url) const;
     SessionInfo logout();  // clears auth cookies, keeps Cloudflare clearance
+    // Optional hook used when the HTTP client receives a Cloudflare challenge. It runs on the
+    // calling worker thread while the client is blocked, so it must not call back into
+    // AppServices/HttpClient. The returned cookies and User-Agent are applied and the original
+    // request is retried once.
+    using CloudflareSolver =
+        std::function<CloudflareSolution(const std::string& url, const std::string& method)>;
+    void set_cloudflare_solver(CloudflareSolver solver);
 
     // --- browse -------------------------------------------------------------
     HomePage get_home();

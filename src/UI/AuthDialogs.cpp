@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "AuthDialogs.h"
 #include "AppContext.h"
+#include "CloudflareBypass.h"
 #include "Ui.h"
 #include "hanime/Error.h"
 #include "hanime/Service.h"
@@ -515,22 +516,18 @@ winrt::fire_and_forget ensure_webview(std::shared_ptr<WebAuthState> state) {
         WebView2 webview = state->webview;
         if (!webview) co_return;
         // Keep the WebView2 profile (cookies/cache) in the app data directory rather than in a
-        // Han1meViewer.exe.WebView2 folder next to the executable. That keeps the release folder
-        // clean and lets the app run from a read-only location.
+        // Han1meViewer.exe.WebView2 folder next to the executable. The hidden Cloudflare bypass
+        // host shares this folder and the same browser arguments (WebView2 refuses to open the
+        // same profile with conflicting options).
         winrt::hstring user_data_folder;
         try {
-            std::filesystem::path folder(ui::wstr(ui::host().services().data_dir()));
-            if (!folder.empty()) {
-                std::error_code ec;
-                folder = std::filesystem::absolute(folder, ec);
-                folder /= L"WebView2";
-                std::filesystem::create_directories(folder, ec);
-                user_data_folder = winrt::hstring(folder.wstring());
-            }
+            const std::wstring folder = ui::webview2_user_data_folder(ui::host().services().data_dir());
+            if (!folder.empty()) user_data_folder = winrt::hstring(folder);
         } catch (...) {
             user_data_folder = winrt::hstring{};
         }
         wvc::CoreWebView2EnvironmentOptions options;
+        options.AdditionalBrowserArguments(winrt::hstring(ui::webview2_additional_browser_arguments()));
         auto environment = co_await wvc::CoreWebView2Environment::CreateWithOptionsAsync(
             winrt::hstring{}, user_data_folder, options);
         co_await webview.EnsureCoreWebView2Async(environment);

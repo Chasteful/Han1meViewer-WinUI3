@@ -605,7 +605,7 @@ struct DownloadManager::Impl {
             }
             if (referer.empty()) referer = std::string(kDefaultBaseUrl) + "/";
             header_storage.push_back("Referer: " + referer);
-            header_storage.push_back(std::string("User-Agent: ") + kDefaultUserAgent);
+            header_storage.push_back("User-Agent: " + user_agent_string());
             std::string cookie;
             try {
                 if (cookie_provider) cookie = cookie_provider(task.url);

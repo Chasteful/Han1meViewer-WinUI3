@@ -11,6 +11,7 @@
 #include "hanime/Service.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -122,6 +123,12 @@ public:
     [[nodiscard]] std::vector<CookieInput> export_cookies() const;
     void clear_auth_cookies();
     void clear_cookies();
+
+    // Optional Cloudflare challenge handler (see AppServices::CloudflareSolver). The handler is
+    // invoked while the client mutex is held, so it must not call back into HttpClient.
+    using CloudflareHandler =
+        std::function<CloudflareSolution(const std::string& url, const std::string& method)>;
+    void set_cloudflare_handler(CloudflareHandler handler);
 
     // Performs the request (following redirects when requested). Throws AppError("network")
     // on transport errors. The returned response is always the final HTTP response.
