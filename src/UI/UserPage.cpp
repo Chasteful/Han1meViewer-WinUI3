@@ -1179,22 +1179,7 @@ private:
         for (int i = 0; i < 3; ++i) {
             const Option& option = likes ? kLikeOptions[i] : kCommentOptions[i];
             const bool active = option.value == current;
-            Button filter;
-            filter.Content(box_value(hs(option.label)));
-            filter.FontSize(mobile_ ? 12.0 : 13.0);
-            filter.FontWeight(active ? FontWeights::SemiBold() : FontWeights::Normal());
-            filter.Padding(Thickness{mobile_ ? 13.0 : 16.0, 6.0, mobile_ ? 13.0 : 16.0, 6.0});
-            filter.MinWidth(0);
-            filter.MinHeight(0);
-            filter.CornerRadius(CornerRadius{18, 18, 18, 18});
-            filter.Background(brush(active ? 0x3A3A3A : 0x1F1F1F));
-            filter.Foreground(brush(active ? 0xFFFFFF : 0xCFCFCF));
-            filter.BorderThickness(Thickness{0, 0, 0, 0});
-            auto res = filter.Resources();
-            res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(active ? 0x454545 : 0x2C2C2C));
-            res.Insert(box_value(L"ButtonBackgroundPressed"), brush(0x303030));
-            res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(0xFFFFFF, 0.0));
-            res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(0xFFFFFF, 0.0));
+            Button filter = filter_button(option.label, active, mobile_);
             const UserFilter value = option.value;
             on_click(filter, [weak, tab, value]() {
                 if (auto self = weak.lock()) {
@@ -1323,22 +1308,7 @@ private:
         auto weak = weak_from_this();
         for (const auto& option : kOptions) {
             const bool active = option.value == current;
-            Button filter;
-            filter.Content(box_value(hs(option.label)));
-            filter.FontSize(mobile_ ? 12.0 : 13.0);
-            filter.FontWeight(active ? FontWeights::SemiBold() : FontWeights::Normal());
-            filter.Padding(Thickness{mobile_ ? 13.0 : 16.0, 6.0, mobile_ ? 13.0 : 16.0, 6.0});
-            filter.MinWidth(0);
-            filter.MinHeight(0);
-            filter.CornerRadius(CornerRadius{18, 18, 18, 18});
-            filter.Background(brush(active ? 0x3A3A3A : 0x1F1F1F));
-            filter.Foreground(brush(active ? 0xFFFFFF : 0xCFCFCF));
-            filter.BorderThickness(Thickness{0, 0, 0, 0});
-            auto res = filter.Resources();
-            res.Insert(box_value(L"ButtonBackgroundPointerOver"), brush(active ? 0x454545 : 0x2C2C2C));
-            res.Insert(box_value(L"ButtonBackgroundPressed"), brush(0x303030));
-            res.Insert(box_value(L"ButtonBorderBrushPointerOver"), brush(0xFFFFFF, 0.0));
-            res.Insert(box_value(L"ButtonBorderBrushPressed"), brush(0xFFFFFF, 0.0));
+            Button filter = filter_button(option.label, active, mobile_);
             const UserSort sort = option.value;
             on_click(filter, [weak, tab, sort]() {
                 if (auto self = weak.lock()) {

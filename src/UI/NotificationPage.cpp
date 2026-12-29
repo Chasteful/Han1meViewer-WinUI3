@@ -31,38 +31,6 @@ constexpr double kPageSideMargin = 32.0;
 constexpr double kContentMaxWidth = 920.0;
 constexpr uint32_t kLoadMoreThreshold = 220;
 
-Button make_filter_button(const std::string& label) {
-    Button b;
-    b.Content(winrt::box_value(hs(label)));
-    b.FontSize(13.0);
-    b.Padding(Thickness{14, 6, 14, 7});
-    b.CornerRadius(CornerRadius{16, 16, 16, 16});
-    b.BorderThickness(Thickness{0, 0, 0, 0});
-    b.MinWidth(0);
-    b.MinHeight(0);
-    return b;
-}
-
-void style_filter_button(const Button& b, bool selected) {
-    const Palette pal = palette();
-    const PaletteColor bg = selected ? pal.accent : pal.chip;
-    const PaletteColor hover = selected ? pal.primary_hover : pal.chip_hover;
-    const PaletteColor pressed = selected ? pal.primary_pressed : pal.chip_pressed;
-    const PaletteColor fg = selected ? pal.on_accent : pal.text;
-    b.Background(brush(bg));
-    b.Foreground(brush(fg));
-    auto res = b.Resources();
-    res.Insert(winrt::box_value(L"ButtonBackground"), brush(bg));
-    res.Insert(winrt::box_value(L"ButtonBackgroundPointerOver"), brush(hover));
-    res.Insert(winrt::box_value(L"ButtonBackgroundPressed"), brush(pressed));
-    res.Insert(winrt::box_value(L"ButtonForeground"), brush(fg));
-    res.Insert(winrt::box_value(L"ButtonForegroundPointerOver"), brush(fg));
-    res.Insert(winrt::box_value(L"ButtonForegroundPressed"), brush(fg));
-    res.Insert(winrt::box_value(L"ButtonBorderBrush"), brush(0x000000, 0.0));
-    res.Insert(winrt::box_value(L"ButtonBorderBrushPointerOver"), brush(0x000000, 0.0));
-    res.Insert(winrt::box_value(L"ButtonBorderBrushPressed"), brush(0x000000, 0.0));
-}
-
 std::wstring type_glyph(NotificationType type) {
     switch (type) {
         case NotificationType::Like: return L"\uE8E1";
@@ -352,11 +320,11 @@ NotificationsView::NotificationsView() {
     filter_panel_.Margin(Thickness{kPageSideMargin, 0, kPageSideMargin, 14});
     filter_panel_.MaxWidth(kContentMaxWidth);
     filter_panel_.HorizontalAlignment(HorizontalAlignment::Stretch);
-    filters_.push_back(FilterEntry{NotificationFilter::All, "全部", make_filter_button("全部")});
-    filters_.push_back(FilterEntry{NotificationFilter::Unread, "未读", make_filter_button("未读")});
-    filters_.push_back(FilterEntry{NotificationFilter::Replies, "回复", make_filter_button("回复")});
-    filters_.push_back(FilterEntry{NotificationFilter::Likes, "喜欢", make_filter_button("喜欢")});
-    filters_.push_back(FilterEntry{NotificationFilter::System, "系统", make_filter_button("系统")});
+    filters_.push_back(FilterEntry{NotificationFilter::All, "全部", filter_button("全部", true)});
+    filters_.push_back(FilterEntry{NotificationFilter::Unread, "未读", filter_button("未读", false)});
+    filters_.push_back(FilterEntry{NotificationFilter::Replies, "回复", filter_button("回复", false)});
+    filters_.push_back(FilterEntry{NotificationFilter::Likes, "喜欢", filter_button("喜欢", false)});
+    filters_.push_back(FilterEntry{NotificationFilter::System, "系统", filter_button("系统", false)});
     for (auto& entry : filters_) filter_panel_.Children().Append(entry.button);
     Grid::SetRow(filter_panel_, 1);
     root_.Children().Append(filter_panel_);
@@ -372,9 +340,11 @@ NotificationsView::NotificationsView() {
     scroll_.HorizontalScrollBarVisibility(ScrollBarVisibility::Disabled);
     scroll_.HorizontalScrollMode(ScrollMode::Disabled);
     scroll_.VerticalScrollMode(ScrollMode::Enabled);
-    scroll_.Padding(Thickness{kPageSideMargin, 4, kPageSideMargin, 24});
     content_panel_ = StackPanel{};
     content_panel_.Spacing(8);
+    content_panel_.Margin(Thickness{kPageSideMargin, 4, kPageSideMargin, 24});
+    content_panel_.MaxWidth(kContentMaxWidth);
+    content_panel_.HorizontalAlignment(HorizontalAlignment::Stretch);
     list_panel_ = StackPanel{};
     list_panel_.Spacing(8);
     footer_panel_ = StackPanel{};
@@ -382,7 +352,17 @@ NotificationsView::NotificationsView() {
     footer_panel_.Margin(Thickness{0, 8, 0, 0});
     content_panel_.Children().Append(list_panel_);
     content_panel_.Children().Append(footer_panel_);
-    scroll_.Content(content_panel_);
+    // Mirror LibraryPage's scroll canvas: the ScrollContentPresenter otherwise lays a capped-width
+    // body out against the right edge. The canvas keeps the cards capped and centered like the header.
+    Grid canvas;
+    canvas.HorizontalAlignment(HorizontalAlignment::Stretch);
+    canvas.VerticalAlignment(VerticalAlignment::Stretch);
+    canvas.Children().Append(content_panel_);
+    scroll_.Content(canvas);
+    scroll_.SizeChanged([canvas](winrt::Windows::Foundation::IInspectable const&,
+                                 SizeChangedEventArgs const& args) {
+        if (args.NewSize().Width > 0) canvas.Width(args.NewSize().Width);
+    });
 }
 
 void NotificationsView::attach_empty_action_(StackPanel& panel, std::function<void()> fn) {

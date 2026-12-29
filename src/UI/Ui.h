@@ -116,6 +116,10 @@ TextBlock text(std::string value, double font_size = 14.0, bool bold = false, bo
 TextBlock heading(std::string value, double font_size = 26.0);
 winrt::Microsoft::UI::Xaml::Controls::Button button(std::string label, bool primary = false, double font_size = 14.0);
 winrt::Microsoft::UI::Xaml::Controls::Button ghost_button(std::string label, double font_size = 14.0);
+// Pill-shaped filter button shared by the user page and notification page.
+// `compact` selects the smaller mobile sizing used by the user page.
+winrt::Microsoft::UI::Xaml::Controls::Button filter_button(std::string label, bool active, bool compact = false);
+void style_filter_button(winrt::Microsoft::UI::Xaml::Controls::Button const& button, bool active, bool compact = false);
 winrt::Microsoft::UI::Xaml::Controls::Button icon_button(std::wstring glyph, std::wstring tooltip = L"");
 winrt::Microsoft::UI::Xaml::Controls::FontIcon icon(std::wstring glyph, double size = 16.0, bool muted = false);
 winrt::Microsoft::UI::Xaml::Controls::Border card(UIElement child, double corner_radius = 12.0, double padding = 14.0);
