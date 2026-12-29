@@ -290,7 +290,13 @@ public:
     void update_notification_badge(int count) {
         if (!notification_badge_) return;
         try {
-            notification_badge_.Value(count > 0 ? std::min(count, 100) : 0);
+            if (count > 0) {
+                notification_badge_.Value(std::min(count, 100));
+                notification_badge_.Visibility(Visibility::Visible);
+            } else {
+                notification_badge_.Value(-1);
+                notification_badge_.Visibility(Visibility::Collapsed);
+            }
         } catch (...) {
         }
     }
@@ -882,7 +888,8 @@ private:
             notify_item.Icon(notify_icon);
             notify_item.Tag(winrt::box_value(static_cast<int>(nav_items_.size())));
             InfoBadge badge;
-            badge.Value(0);
+            badge.Value(-1);
+            badge.Visibility(Visibility::Collapsed);
             notify_item.InfoBadge(badge);
             notification_badge_ = badge;
             nav_items_.push_back(NavEntry{notify_item, ui::Route::Notifications, {}});

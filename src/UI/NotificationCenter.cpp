@@ -48,29 +48,24 @@ void NotificationCenter::notify_changed(int count) {
 
 void NotificationCenter::commit_count(uint64_t generation, int count) {
     count = std::clamp(count, 0, kMaxUnread);
-    bool changed = false;
     {
         std::lock_guard lock(mu_);
         if (generation_.load() != generation) return;
-        if (unread_count_ != count) {
-            unread_count_ = count;
-            changed = true;
-        }
+        unread_count_ = count;
     }
-    if (changed) notify_changed(count);
+    // Always push the committed count to the UI. The host starts with an empty badge and the
+    // first refresh after login often yields 0 (same as the initial stored value); skipping
+    // the callback in that case would leave the placeholder visible forever.
+    notify_changed(count);
 }
 
 void NotificationCenter::reset() {
-    int count = 0;
-    bool changed = false;
     {
         std::lock_guard lock(mu_);
         ++generation_;
-        changed = unread_count_ != 0;
         unread_count_ = 0;
-        count = unread_count_;
     }
-    if (changed) notify_changed(count);
+    notify_changed(0);
 }
 
 bool NotificationCenter::ensure_csrf_token(std::string& token) {
