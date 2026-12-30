@@ -26,9 +26,9 @@ inline constexpr double kSideRowCoverWidth = 176.0;
 // the video surface or the text below it.
 inline constexpr double kVideoScrollGutter = 20.0;
 inline constexpr double kVideoMainMinWidth = 360.0;
-// At roughly 1000px the video page switches to its narrow layout: the series rail is hidden
+// At roughly 991px the video page switches to its narrow layout: the series rail is hidden
 // and the collapsible playlist moves below the tags, mirroring the site's 991px breakpoint.
-inline constexpr double kVideoNarrowMinPageWidth = 800.0;
+inline constexpr double kVideoNarrowMinPageWidth = 991.0;
 
 // Playback-rate options offered by the player wheels and settings menu.
 inline constexpr double kSpeedOptions[] = {0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0};

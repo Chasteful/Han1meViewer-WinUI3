@@ -12,6 +12,7 @@
 #include <winrt/Windows.Media.Core.h>
 #include <winrt/Windows.Media.Playback.h>
 #include <winrt/Windows.ApplicationModel.DataTransfer.h>
+#include <winrt/Microsoft.UI.Xaml.Documents.h>
 
 #include <algorithm>
 #include <atomic>
@@ -288,9 +289,66 @@ UIElement VideoView::build_title_() {
     return outer;
 }
 
-void VideoView::apply_title_layout_(bool narrow) {
+namespace {
+
+// TextBlock content is either a plain Text or a set of Runs (the rating caption uses Runs so
+// the percentage and the count can be styled separately). Flatten both for width estimates.
+std::string label_text(const TextBlock& label) {
+    if (!label) return {};
+    std::string text;
+    auto inlines = label.Inlines();
+    for (uint32_t i = 0; i < inlines.Size(); ++i) {
+        if (auto run = inlines.GetAt(i).try_as<winrt::Microsoft::UI::Xaml::Documents::Run>()) {
+            text += us(run.Text());
+        }
+    }
+    if (text.empty()) text = us(label.Text());
+    return text;
+}
+
+// Mirrors make_video_action_button: icon 14 + spacing 5 + horizontal padding 22. SemiBold
+// glyphs run a little wider than the regular estimate, hence the extra margin.
+double estimate_action_button_width(const TextBlock& label, double font_size) {
+    return 14.0 + 5.0 + 22.0 + estimate_utf8_width(label_text(label), font_size) * 1.06 + 4.0;
+}
+
+}  // namespace
+
+void VideoView::apply_title_layout_(bool narrow, double available_width) {
     if (!author_row_ || !author_actions_) return;
     try {
+        // The action buttons stay on the author row while they fit; otherwise they drop to
+        // their own line. The decision depends on the main column width, not just the page
+        // breakpoint: with the series rail visible the column is narrower than the page.
+        bool wrap_actions = narrow;
+        if (!narrow) {
+            const double rating_width =
+                10.0 + 16.0 + 4.0 + estimate_utf8_width(label_text(favorite_label_), 12.0) * 1.06 +
+                8.0 + 1.0 + 34.0;
+            const double actions_width =
+                rating_width + estimate_action_button_width(watch_label_, 12.5) +
+                estimate_action_button_width(playlist_label_, 12.5) +
+                estimate_action_button_width(download_label_, 12.5) + 6.0 * 3.0;
+
+            double names_width = 0.0;
+            double subscribe_width = 0.0;
+            if (video_.artist) {
+                const std::string& artist_name = video_.artist->name;
+                const std::string genre = video_.artist->genre.value_or("");
+                names_width = std::max(estimate_utf8_width(artist_name, 14.5),
+                                       estimate_utf8_width(genre, 12.5));
+                if (subscribe_button_) {
+                    subscribe_width =
+                        32.0 + estimate_utf8_width(label_text(subscribe_label_), 13.0) + 4.0;
+                }
+            }
+            const double avatar_width = 38.0;
+            const double row_spacing = 3.0 * 10.0;
+            wrap_actions = avatar_width + row_spacing + names_width + subscribe_width +
+                               actions_width + 12.0 >
+                           available_width;
+        }
+
         auto columns = author_row_.ColumnDefinitions();
         if (columns.Size() >= 4) {
             // Wide: the names size to their content so the subscribe pill sits directly beside
@@ -305,7 +363,7 @@ void VideoView::apply_title_layout_(bool narrow) {
             subscribe_button_.HorizontalAlignment(narrow ? HorizontalAlignment::Right
                                                          : HorizontalAlignment::Left);
         }
-        if (narrow) {
+        if (wrap_actions) {
             Grid::SetRow(author_actions_, 1);
             Grid::SetColumn(author_actions_, 0);
             Grid::SetColumnSpan(author_actions_, 4);
@@ -827,22 +885,7 @@ UIElement VideoView::build_narrow_playlist_() {
     }
     narrow_playlist_body_ = episodes;
     body.Children().Append(episodes);
-
-    Button more = ghost_button("更多 " + artist_name + " 的视频", 13.0);
-    more.HorizontalAlignment(HorizontalAlignment::Stretch);
-    more.HorizontalContentAlignment(HorizontalAlignment::Center);
-    on_click(more, [weak, list_code = playlist.list_code, id = artist_id, name = list_name]() {
-        if (auto self = weak.lock()) {
-            if (!self->alive_.load()) return;
-            if (list_code && !list_code->empty()) {
-                host().open_playlist(*list_code, name);
-            } else if (id && !id->empty()) {
-                host().open_user(*id);
-            }
-        }
-    });
-    body.Children().Append(more);
-
+    
     frame.Child(body);
     narrow_playlist_panel_ = frame;
     narrow_playlist_chevron_ = chevron;

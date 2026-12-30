@@ -57,7 +57,7 @@ private:
     void build_player_ui_();
     void ensure_timer_();
     void apply_layout_(double width);
-    void apply_title_layout_(bool narrow);
+    void apply_title_layout_(bool narrow, double available_width);
     void layout_related_(double main_width);
     void load_detail_();
     void on_detail_loaded_(HanimeVideo v, Settings st);

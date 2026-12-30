@@ -702,12 +702,12 @@ void VideoView::apply_layout_(double width) {
             narrow_playlist_panel_.Visibility(narrow && has_side_panel_ ? Visibility::Visible
                                                                         : Visibility::Collapsed);
         }
-        apply_title_layout_(narrow);
     } catch (...) {
     }
     const double main_width = std::max(
         200.0, page_width - kVideoScrollGutter -
                    (show_side ? kVideoSideWidth + kVideoRailGap : 0.0));
+    apply_title_layout_(narrow, main_width);
 
     double h = main_width * 9.0 / 16.0;
     h = std::max(220.0, std::min(640.0, h));
