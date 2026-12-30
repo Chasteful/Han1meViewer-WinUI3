@@ -1851,12 +1851,15 @@ UserPage parse_user_page(const std::string& html, const std::string& base, uint3
                     const std::string text = text_of(span);
                     if (text.empty()) continue;
                     if (text.find("赞") != std::string::npos) item.likes_text = text;
-                    else if (text == "回复") item.is_reply = true;
+                    else if (text == "回复" || text == "点赞的回复") item.is_reply = true;
                     else if (text != "评论") item.time_text = text;
                 }
             }
             const std::string row_id = attr(row, "id").value_or("");
-            if (row_id.find("-comments-reply-") != std::string::npos) item.is_reply = true;
+            if (row_id.find("-comments-reply-") != std::string::npos ||
+                row_id.find("-likes-reply-") != std::string::npos) {
+                item.is_reply = true;
+            }
             if (item.content.empty() && item.label.empty()) continue;
             result.activities.push_back(std::move(item));
         }

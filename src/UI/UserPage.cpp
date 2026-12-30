@@ -1093,6 +1093,9 @@ private:
         }
         // Home previews are split into histories/saves/likes by section title, while every
         // standalone list tab is parsed from `.horizontal-row` into `videos`.
+        if (kind == UserTabKind::Likes) {
+            append_activity_filters_(body, tab, kind, state.filter);
+        }
         if (state.data.videos.empty()) {
             append_empty_(body, empty);
         } else {
