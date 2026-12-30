@@ -1,4 +1,5 @@
 #include "pch.h"
+#include <commctrl.h>
 #include <filesystem>
 #include <future>
 #include <unordered_map>
@@ -15,6 +16,8 @@
 #include "Views.h"
 #include "hanime/MediaProxy.h"
 #include "hanime/Service.h"
+
+#pragma comment(lib, "comctl32.lib")
 
 namespace ui = hanime::ui;
 using namespace hanime;
@@ -97,6 +100,7 @@ public:
                 return {};
             }
         });
+        install_min_size_hook();
     }
 
     AppServices& services() override { return services_; }
@@ -347,6 +351,7 @@ public:
     void shutdown() {
         alive_ = false;
         closed_ = true;
+        remove_min_size_hook();
         if (cloudflare_) {
             try {
                 cloudflare_->shutdown();
@@ -374,6 +379,52 @@ public:
     }
 
 private:
+    // Minimum window size, in device-independent pixels. WM_GETMINMAXINFO works on the physical
+    // window (frame included) and fires on every interactive resize, so the limit survives
+    // presenter switches and follows per-monitor DPI automatically.
+    static constexpr UINT_PTR kMinSizeSubclassId = 0x4D494E31u;
+    static constexpr int kMinWindowWidthDip = 800;
+    static constexpr int kMinWindowHeightDip = 600;
+
+    static LRESULT CALLBACK min_size_subclass_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
+                                                   UINT_PTR id, DWORD_PTR ref_data) {
+        const LRESULT result = DefSubclassProc(hwnd, msg, wParam, lParam);
+        auto* self = reinterpret_cast<ShellHost*>(ref_data);
+        if (msg == WM_GETMINMAXINFO) {
+            // Fullscreen and the "小窗" CompactOverlay presenter have their own sizing rules.
+            if (self && self->presenter_mode_ == 0) {
+                auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
+                const UINT dpi = GetDpiForWindow(hwnd);
+                const int scale = dpi ? static_cast<int>(dpi) : 96;
+                info->ptMinTrackSize.x = MulDiv(kMinWindowWidthDip, scale, 96);
+                info->ptMinTrackSize.y = MulDiv(kMinWindowHeightDip, scale, 96);
+            }
+        } else if (msg == WM_NCDESTROY) {
+            if (self) self->min_size_hwnd_ = nullptr;
+            RemoveWindowSubclass(hwnd, &ShellHost::min_size_subclass_proc, id);
+        }
+        return result;
+    }
+
+    void install_min_size_hook() {
+        try {
+            const HWND hwnd = winrt::Microsoft::UI::GetWindowFromWindowId(owner_->AppWindow().Id());
+            if (!hwnd) return;
+            if (SetWindowSubclass(hwnd, &ShellHost::min_size_subclass_proc, kMinSizeSubclassId,
+                                  reinterpret_cast<DWORD_PTR>(this))) {
+                min_size_hwnd_ = hwnd;
+            }
+        } catch (...) {
+        }
+    }
+
+    void remove_min_size_hook() {
+        if (!min_size_hwnd_) return;
+        const HWND hwnd = min_size_hwnd_;
+        min_size_hwnd_ = nullptr;
+        RemoveWindowSubclass(hwnd, &ShellHost::min_size_subclass_proc, kMinSizeSubclassId);
+    }
+
     struct NavEntry {
         NavigationViewItem item{nullptr};
         ui::Route route = ui::Route::Home;
@@ -1149,6 +1200,7 @@ private:
     bool window_saved_maximized_ = false;
     RECT window_saved_rect_{};
     int presenter_mode_ = 0;  // 0 overlapped, 1 fullscreen, 2 compact overlay
+    HWND min_size_hwnd_ = nullptr;
 };
 
 namespace {
