@@ -177,6 +177,7 @@ private:
     void submit_comment_();
     void submit_reply_(const std::string& key);
     void toggle_reaction_(const std::string& key, bool positive);
+    void update_reaction_ui_(const std::string& key);
     void on_comment_posted_(CommentPosted posted);
     void update_comment_counter_();
     void update_compose_state_();
@@ -409,6 +410,12 @@ private:
     std::unordered_map<std::string, CommentReaction> reactions_;
     std::unordered_map<std::string, uint64_t> reaction_token_;
     std::unordered_set<std::string> reaction_busy_;
+    // Like/dislike buttons of the currently rendered comment cards, keyed by comment key.
+    // Lets a reaction update only the affected card instead of rebuilding the whole list.
+    std::unordered_map<std::string,
+                       std::pair<winrt::Microsoft::UI::Xaml::Controls::Button,
+                                 winrt::Microsoft::UI::Xaml::Controls::Button>>
+        reaction_buttons_;
     uint64_t reaction_seq_ = 0;
     std::unordered_map<std::string, std::vector<VideoComment>> replies_cache_;
     std::unordered_map<std::string, std::string> replies_error_;

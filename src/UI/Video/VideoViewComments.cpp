@@ -322,6 +322,7 @@ void VideoView::on_comments_error_(bool reset, const std::string& code, const st
 void VideoView::render_comments_list_() {
     if (!comments_list_) return;
     comments_list_.Children().Clear();
+    reaction_buttons_.clear();
     auto weak = weak_from_this();
     auto const pal = palette();
 
@@ -521,6 +522,7 @@ UIElement VideoView::make_comment_card_impl_(const VideoComment& comment, bool n
             }
         });
         actions.Children().Append(dislike);
+        reaction_buttons_[key] = {like, dislike};
     }
 
     if (!nested) {
@@ -622,6 +624,40 @@ UIElement VideoView::make_comment_card_impl_(const VideoComment& comment, bool n
         box.BorderBrush(brush(pal.border));
     }
     return box;
+}
+
+void VideoView::update_reaction_ui_(const std::string& key) {
+    auto bit = reaction_buttons_.find(key);
+    if (bit == reaction_buttons_.end()) return;
+    const Button like = bit->second.first;
+    const Button dislike = bit->second.second;
+    if (!like || !dislike) return;
+    CommentReaction reaction;
+    bool has_reaction = false;
+    auto rit = reactions_.find(key);
+    if (rit != reactions_.end()) {
+        reaction = rit->second;
+        has_reaction = true;
+    } else if (const VideoComment* c = find_comment_(key); c && c->action) {
+        reaction = *c->action;
+        has_reaction = true;
+    }
+    if (!has_reaction) return;
+    const bool busy = reaction_busy_.count(key) > 0;
+    const auto pal = palette();
+    std::string like_label = reaction.liked ? "已赞" : "赞";
+    if (reaction.likes_sum != 0) like_label += " · " + format_count(reaction.likes_sum);
+    std::string dislike_label = reaction.disliked ? "已踩" : "踩";
+    like.Content(box_value(hs(like_label)));
+    like.Foreground(brush(reaction.liked ? pal.accent : pal.text_muted));
+    like.FontWeight(reaction.liked ? winrt::Windows::UI::Text::FontWeights::SemiBold()
+                                   : winrt::Windows::UI::Text::FontWeights::Normal());
+    like.IsEnabled(!busy);
+    dislike.Content(box_value(hs(dislike_label)));
+    dislike.Foreground(brush(reaction.disliked ? pal.accent : pal.text_muted));
+    dislike.FontWeight(reaction.disliked ? winrt::Windows::UI::Text::FontWeights::SemiBold()
+                                         : winrt::Windows::UI::Text::FontWeights::Normal());
+    dislike.IsEnabled(!busy);
 }
 
 void VideoView::load_replies_(const std::string& key) {
@@ -750,7 +786,7 @@ void VideoView::toggle_reaction_(const std::string& key, bool positive) {
     const uint64_t token = ++reaction_seq_;
     reaction_token_[key] = token;
     const uint64_t gen = comments_gen_;
-    render_comments_list_();
+    update_reaction_ui_(key);
 
     AppServices* svc = &host().services();
     auto weak = weak_from_this();
@@ -765,7 +801,7 @@ void VideoView::toggle_reaction_(const std::string& key, bool positive) {
                     self->reaction_token_.erase(key);
                     self->reaction_busy_.erase(key);
                     self->reactions_[key] = result;
-                    self->render_comments_list_();
+                    self->update_reaction_ui_(key);
                 }
             });
         } catch (const AppError& e) {
@@ -779,7 +815,7 @@ void VideoView::toggle_reaction_(const std::string& key, bool positive) {
                     self->reaction_token_.erase(key);
                     self->reaction_busy_.erase(key);
                     self->reactions_[key] = base;
-                    self->render_comments_list_();
+                    self->update_reaction_ui_(key);
                     if (errcode == "auth") self->login_prompt_(msg); else self->toast_(msg);
                 }
             });
@@ -793,7 +829,7 @@ void VideoView::toggle_reaction_(const std::string& key, bool positive) {
                     self->reaction_token_.erase(key);
                     self->reaction_busy_.erase(key);
                     self->reactions_[key] = base;
-                    self->render_comments_list_();
+                    self->update_reaction_ui_(key);
                     self->toast_(msg);
                 }
             });
@@ -806,7 +842,7 @@ void VideoView::toggle_reaction_(const std::string& key, bool positive) {
                     self->reaction_token_.erase(key);
                     self->reaction_busy_.erase(key);
                     self->reactions_[key] = base;
-                    self->render_comments_list_();
+                    self->update_reaction_ui_(key);
                     self->toast_("评论操作失败，请稍后重试。");
                 }
             });
