@@ -2832,28 +2832,35 @@ CommentPosted parse_posted_comment(const std::string& body, bool is_reply) {
 
 CommentReaction next_reaction(const CommentReaction& action, bool is_positive) {
     CommentReaction next = action;
-    if (next.is_positive && is_positive) {
+    // is_positive is the rating the user just clicked, not the previous state.
+    // liked/disliked are the actual state, and the server allows switching sides.
+    next.is_positive = is_positive;
+    if (is_positive) {
         if (next.liked) {
             next.liked = false;
             next.likes_count = std::max<int64_t>(next.likes_count - 1, 0);
             next.likes_sum -= 1;
+        } else if (next.disliked) {
+            next.liked = true;
+            next.disliked = false;
+            next.likes_sum += 2;
         } else {
             next.liked = true;
             next.likes_count += 1;
             next.likes_sum += 1;
         }
-    } else if (!next.is_positive && !is_positive) {
-        if (next.disliked) {
-            next.disliked = false;
-            next.likes_count += 1;
-            next.likes_sum += 1;
-        } else {
-            next.disliked = true;
-            next.likes_count = std::max<int64_t>(next.likes_count - 1, 0);
-            next.likes_sum -= 1;
-        }
+    } else if (next.disliked) {
+        next.disliked = false;
+        next.likes_count = std::max<int64_t>(next.likes_count - 1, 0);
+        next.likes_sum += 1;
+    } else if (next.liked) {
+        next.disliked = true;
+        next.liked = false;
+        next.likes_sum -= 2;
     } else {
-        return action;
+        next.disliked = true;
+        next.likes_count += 1;
+        next.likes_sum -= 1;
     }
     return next;
 }

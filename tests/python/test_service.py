@@ -267,7 +267,7 @@ def test_next_reaction() -> None:
     disliked = call("service.next_reaction", action=down, is_positive=False)
     check(disliked["disliked"])
     check(not disliked["liked"])
-    eq(disliked["likes_count"], 2)
+    eq(disliked["likes_count"], 4)
     eq(disliked["likes_sum"], 1)
 
     undisliked = call("service.next_reaction", action=disliked, is_positive=False)
@@ -276,15 +276,24 @@ def test_next_reaction() -> None:
     eq(undisliked["likes_count"], 3)
     eq(undisliked["likes_sum"], 2)
 
-    # Wrong-side request leaves the reaction untouched.
+    # is_positive is the clicked direction, so a stale value must not block a request.
     mismatch = _reaction("19", True, 1, 1)
-    untouched = call("service.next_reaction", action=mismatch, is_positive=False)
-    check(not untouched["liked"])
-    check(not untouched["disliked"])
-    eq(untouched["likes_count"], 1)
-    eq(untouched["likes_sum"], 1)
-    eq(untouched["foreign_id"], "19")
-    eq(untouched["is_positive"], True)
+    switched = call("service.next_reaction", action=mismatch, is_positive=False)
+    check(not switched["liked"])
+    check(switched["disliked"])
+    eq(switched["likes_count"], 2)
+    eq(switched["likes_sum"], 0)
+    eq(switched["foreign_id"], "19")
+    eq(switched["is_positive"], False)
+
+    # Switching from liked to disliked keeps the total vote count and moves the sum by 2.
+    liked_state = _reaction("19", True, 14, 12, liked=True)
+    switched_down = call("service.next_reaction", action=liked_state, is_positive=False)
+    eq((switched_down["liked"], switched_down["disliked"]), (False, True))
+    eq((switched_down["likes_count"], switched_down["likes_sum"]), (14, 10))
+    switched_up = call("service.next_reaction", action=switched_down, is_positive=True)
+    eq((switched_up["liked"], switched_up["disliked"]), (True, False))
+    eq((switched_up["likes_count"], switched_up["likes_sum"]), (14, 12))
 
     # Counts never go below zero.
     zero = _reaction("7", True, 0, 0, liked=True)
@@ -296,8 +305,7 @@ def test_next_reaction() -> None:
     zero_down = _reaction("7", False, 0, 0, disliked=True)
     cancelled_down = call("service.next_reaction", action=zero_down, is_positive=False)
     check(not cancelled_down["disliked"])
-    # reference: (false,false) removes a dislike -> +1
-    eq(cancelled_down["likes_count"], 1)
+    eq(cancelled_down["likes_count"], 0)
     eq(cancelled_down["likes_sum"], 1)
 
     # liked_options survive the transition.

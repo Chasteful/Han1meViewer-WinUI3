@@ -499,14 +499,11 @@ UIElement VideoView::make_comment_card_impl_(const VideoComment& comment, bool n
 
     if (has_reaction) {
         const bool busy = reaction_busy_.count(key) > 0;
-        const bool positive_polarity = reaction.is_positive;
-        std::string like_label = "赞";
-        if (positive_polarity) {
-            like_label = reaction.liked ? "已赞" : "赞";
-            if (reaction.likes_count > 0) like_label += " · " + format_count(reaction.likes_count);
-        }
-        std::string dislike_label = (!positive_polarity && reaction.disliked) ? "已踩" : "踩";
-        Button like = small_ghost(like_label, positive_polarity && reaction.liked);
+        std::string like_label = reaction.liked ? "已赞" : "赞";
+        // Show the net score (likes minus dislikes), which may be negative.
+        if (reaction.likes_sum != 0) like_label += " · " + format_count(reaction.likes_sum);
+        std::string dislike_label = reaction.disliked ? "已踩" : "踩";
+        Button like = small_ghost(like_label, reaction.liked);
         like.IsEnabled(!busy);
         like.Padding(Thickness{8, 4, 8, 4});
         on_click(like, [weak, key]() {
@@ -515,7 +512,7 @@ UIElement VideoView::make_comment_card_impl_(const VideoComment& comment, bool n
             }
         });
         actions.Children().Append(like);
-        Button dislike = small_ghost(dislike_label, !positive_polarity && reaction.disliked);
+        Button dislike = small_ghost(dislike_label, reaction.disliked);
         dislike.IsEnabled(!busy);
         dislike.Padding(Thickness{8, 4, 8, 4});
         on_click(dislike, [weak, key]() {
@@ -747,15 +744,7 @@ void VideoView::toggle_reaction_(const std::string& key, bool positive) {
         login_prompt_("请先登录后再为评论点赞。");
         return;
     }
-    if (base.is_positive != positive) {
-        toast_("请刷新评论后再试。");
-        return;
-    }
     const CommentReaction optimistic = optimistic_reaction(base, positive);
-    if (optimistic == base) {
-        toast_("请刷新评论后再试。");
-        return;
-    }
     reactions_[key] = optimistic;
     reaction_busy_.insert(key);
     const uint64_t token = ++reaction_seq_;

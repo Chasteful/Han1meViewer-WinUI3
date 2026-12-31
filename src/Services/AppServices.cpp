@@ -1407,14 +1407,10 @@ CommentReaction AppServices::like_comment(const std::string& csrf_token, const C
     Impl& d = *impl_;
 
     const std::string token = d.ensure_page_session(csrf_token, std::nullopt);
-    if (action.is_positive != is_positive) throw AppError::invalid("请刷新这条评论后再切换评价。");
     if (!svc::is_positive_id(action.foreign_id) || action.likes_sum < -1000000 || action.likes_sum > 1000000) {
         throw AppError::invalid("无法识别这条评论的评分，请重新加载评论。");
     }
     CommentReaction optimistic = parser::next_reaction(action, is_positive);
-    if (optimistic.liked == action.liked && optimistic.disliked == action.disliked) {
-        throw AppError::invalid("请刷新这条评论后再切换评价。");
-    }
     const std::vector<std::pair<std::string, std::string>> fields = {
         {"_token", token},
         {"foreign_type", "comment"},

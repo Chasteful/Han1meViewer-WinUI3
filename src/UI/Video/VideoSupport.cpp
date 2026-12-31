@@ -90,26 +90,33 @@ std::string collapsed_introduction(const std::string& raw) {
 // the same shape after a successful like_comment call).
 CommentReaction optimistic_reaction(const CommentReaction& a, bool positive) {
     CommentReaction r = a;
-    if (a.is_positive && positive) {
+    r.is_positive = positive;
+    if (positive) {
         if (a.liked) {
             r.liked = false;
             r.likes_count = std::max<int64_t>(a.likes_count - 1, 0);
             r.likes_sum = a.likes_sum - 1;
+        } else if (a.disliked) {
+            r.liked = true;
+            r.disliked = false;
+            r.likes_sum = a.likes_sum + 2;
         } else {
             r.liked = true;
             r.likes_count = a.likes_count + 1;
             r.likes_sum = a.likes_sum + 1;
         }
-    } else if (!a.is_positive && !positive) {
-        if (a.disliked) {
-            r.disliked = false;
-            r.likes_count = a.likes_count + 1;
-            r.likes_sum = a.likes_sum + 1;
-        } else {
-            r.disliked = true;
-            r.likes_count = std::max<int64_t>(a.likes_count - 1, 0);
-            r.likes_sum = a.likes_sum - 1;
-        }
+    } else if (a.disliked) {
+        r.disliked = false;
+        r.likes_count = std::max<int64_t>(a.likes_count - 1, 0);
+        r.likes_sum = a.likes_sum + 1;
+    } else if (a.liked) {
+        r.liked = false;
+        r.disliked = true;
+        r.likes_sum = a.likes_sum - 2;
+    } else {
+        r.disliked = true;
+        r.likes_count = a.likes_count + 1;
+        r.likes_sum = a.likes_sum - 1;
     }
     return r;
 }

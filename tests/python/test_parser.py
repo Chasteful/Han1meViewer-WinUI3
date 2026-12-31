@@ -759,19 +759,27 @@ def next_reaction_toggles_like_and_dislike_state():
     check(not undone["liked"])
 
     down = next_reaction(seeded(False), False)
-    eq(down["likes_count"], 2)
+    eq(down["likes_count"], 4)
     eq(down["likes_sum"], 1)
     check(not down["liked"])
     check(down["disliked"])
     undone_down = next_reaction(down, False)
+    eq(undone_down["likes_count"], 3)
     eq(undone_down["likes_sum"], 2)
 
-    cross = next_reaction(seeded(True), False)
-    check(not cross["disliked"])
+    cross = next_reaction(up, False)
+    check(cross["disliked"])
     check(not cross["liked"])
-    eq(cross["likes_count"], 3)
+    eq(cross["likes_count"], 4)
+    eq(cross["likes_sum"], 1)
+    eq(cross["is_positive"], False)
+    back = next_reaction(cross, True)
+    check(back["liked"])
+    check(not back["disliked"])
+    eq(back["likes_count"], 4)
+    eq(back["likes_sum"], 3)
+    eq(back["is_positive"], True)
     eq(next_reaction(seeded(True), True)["foreign_id"], "19")
-    eq(next_reaction(seeded(True), True)["is_positive"], True)
 
 
 @test
