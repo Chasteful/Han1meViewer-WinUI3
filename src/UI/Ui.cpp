@@ -7,6 +7,7 @@
 #include <iomanip>
 #include <mutex>
 #include <sstream>
+#include <unordered_map>
 #include <vector>
 
 namespace hanime::ui {
@@ -409,6 +410,28 @@ ProgressRing spinner(double size) {
 
 constexpr wchar_t kDefaultAvatarUri[] = L"ms-appx:///assets/avatar/user_default_image.jpg";
 
+namespace {
+
+// Reuse decoded BitmapImage instances so rebuilding a list (comments, covers, ...) does not
+// re-download/re-decode every image. Keyed by source URI plus decode width.
+BitmapImage cached_bitmap(const std::wstring& uri, int decode_width) {
+    static std::mutex mutex;
+    static std::unordered_map<std::wstring, BitmapImage> cache;
+    std::wstring key = uri;
+    if (decode_width > 0) key += L"|" + std::to_wstring(decode_width);
+    std::lock_guard<std::mutex> lock(mutex);
+    auto it = cache.find(key);
+    if (it != cache.end()) return it->second;
+    if (cache.size() >= 512) cache.clear();
+    BitmapImage bmp;
+    if (decode_width > 0) bmp.DecodePixelWidth(decode_width);
+    bmp.UriSource(winrt::Windows::Foundation::Uri(uri));
+    cache.emplace(std::move(key), bmp);
+    return bmp;
+}
+
+}  // namespace
+
 Border round_image(std::string url, double width, double height, double radius, bool default_avatar) {
     Border frame;
     frame.Width(width);
@@ -420,58 +443,50 @@ Border round_image(std::string url, double width, double height, double radius, 
     clip.Rect(winrt::Windows::Foundation::Rect{0.0f, 0.0f, float(width), float(height)});
     frame.Clip(clip);
 
-    Image fallback_img;
-    bool has_fallback = false;
-    if (default_avatar) {
-        try {
-            BitmapImage bmp;
-            bmp.UriSource(winrt::Windows::Foundation::Uri(kDefaultAvatarUri));
-            fallback_img.Stretch(Stretch::UniformToFill);
-            fallback_img.Width(width);
-            fallback_img.Height(height);
-            fallback_img.Source(bmp);
-            has_fallback = true;
-        } catch (...) {
-        }
-    }
-
     Image img;
     img.Stretch(Stretch::UniformToFill);
     img.Width(width);
     img.Height(height);
+    auto show_default = [weak = winrt::make_weak(img)]() {
+        if (auto target = weak.get()) {
+            try {
+                target.Source(cached_bitmap(kDefaultAvatarUri, 0));
+            } catch (...) {
+            }
+        }
+    };
+
+    bool has_real_source = false;
     if (!url.empty()) {
         std::string local = host().media().proxify(url);
         if (!local.empty()) {
             try {
-                BitmapImage bmp;
-                bmp.DecodePixelWidth(static_cast<int>(std::max(width, 80.0) * 1.5));
-                bmp.UriSource(winrt::Windows::Foundation::Uri(hs(local)));
-                if (has_fallback) {
-                    // Hide the placeholder once the real avatar has actually been decoded,
-                    // so no white default-avatar fringe stays visible around transparent edges.
-                    auto weak_fallback = winrt::make_weak(fallback_img);
-                    img.ImageOpened([weak_fallback](winrt::Windows::Foundation::IInspectable const&,
-                                                   RoutedEventArgs const&) {
-                        if (auto fallback = weak_fallback.get()) {
-                            fallback.Visibility(Visibility::Collapsed);
-                        }
-                    });
-                }
-                img.Source(bmp);
+                img.Source(cached_bitmap(wstr(local),
+                                         static_cast<int>(std::max(width, 80.0) * 1.5)));
+                has_real_source = true;
             } catch (...) {
             }
         }
     }
-    if (has_fallback) {
-        Grid layers;
-        layers.Width(width);
-        layers.Height(height);
-        layers.Children().Append(fallback_img);
-        layers.Children().Append(img);
-        frame.Child(layers);
-    } else {
-        frame.Child(img);
+
+    if (!has_real_source) {
+        // No real source at all: show the bundled default avatar directly (if requested).
+        if (default_avatar) show_default();
+    } else if (default_avatar) {
+        // Single Image, like <img src="..." onerror="default">: no placeholder is ever drawn
+        // behind the real avatar; the default only appears if the real image fails to load.
+        img.ImageFailed([weak = winrt::make_weak(img)](
+                            winrt::Windows::Foundation::IInspectable const&,
+                            winrt::Microsoft::UI::Xaml::ExceptionRoutedEventArgs const&) {
+            if (auto target = weak.get()) {
+                try {
+                    target.Source(cached_bitmap(kDefaultAvatarUri, 0));
+                } catch (...) {
+                }
+            }
+        });
     }
+    frame.Child(img);
     return frame;
 }
 
